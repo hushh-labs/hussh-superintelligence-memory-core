@@ -9,10 +9,13 @@ A benchmark that measures latency alone crowns a fast small model that hallucina
 ## Running Against LM Studio Locally
 
 1. Start **LM Studio** on your machine (`127.0.0.1:1234`) and load an open-weight model into resident memory.
-2. Run the conformance and telemetry profiler against the resident model:
+2. Run the Layer-1 conformance profiler, Track B Sealed Puppy Relay demo, and Layer-2 blind review queue against the resident model:
 
 ```bash
-hussh-memory conformance --lmstudio-model gemma-4-12b-qat --base-url http://127.0.0.1:1234/v1
+hussh-memory conformance --lmstudio-model google/gemma-4-12b --base-url http://127.0.0.1:1234/v1
+hussh-memory demo --store-dir .local_store/live_demo --lmstudio-model google/gemma-4-12b --track b --unhinted
+hussh-memory judge-issue --queue-dir .eval_runs/queue --seal-path .organizer_holdout/run.seal.json --lmstudio-model google/gemma-4-12b
+hussh-memory judge-score --queue-dir .eval_runs/queue --seal-path .organizer_holdout/run.seal.json --verdicts .eval_runs/verdicts.jsonl
 ```
 
 > [!NOTE]

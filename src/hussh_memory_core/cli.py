@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Owner CLI Inspector and Conformance Runner for debugging encrypted local memory stores."""
+"""Owner CLI Inspector, Live LM Studio Demo Runner, Conformance Profiler, and Blind Judge CLI."""
 
 from __future__ import annotations
 
@@ -9,15 +9,29 @@ from pathlib import Path
 from typing import Any
 
 from .custody import OwnerKeyCustody
-from .harness import run_layer1_conformance
+from .harness import (
+    CandidateQueueItem,
+    VerdictRecord,
+    issue_blind_review_queue,
+    run_layer1_conformance,
+    score_blind_review_queue,
+)
 from .memory import (
     EncryptedBlobStore,
     EncryptedPkmStore,
     EncryptedWikiLibrary,
     FileSystemCasStore,
+    WikiSourceRef,
+    mint_prefixed_id,
 )
-from .pchp import HashChainedTransparencyLog
-from .runtime import DeterministicCiDoubleModel, LmStudioLoopbackModel, PersonalIntelligenceNode
+from .pchp import HashChainedTransparencyLog, pair_local_puppy_relay
+from .runtime import (
+    DeterministicCiDoubleModel,
+    LmStudioLoopbackModel,
+    LocalModelPort,
+    PersonalIntelligenceNode,
+    TrustedComputerRelayWorker,
+)
 
 
 def _keyring_file(store_dir: Path) -> Path:
@@ -28,11 +42,14 @@ def _ledger_file(store_dir: Path) -> Path:
     return store_dir / "transparency_log.json"
 
 
+def _select_model(lmstudio_model: str, base_url: str) -> LocalModelPort:
+    if lmstudio_model:
+        return LmStudioLoopbackModel(model_id=lmstudio_model, base_url=base_url)
+    return DeterministicCiDoubleModel()
+
+
 def cmd_conformance(args: argparse.Namespace) -> int:
-    if args.lmstudio_model:
-        model = LmStudioLoopbackModel(model_id=args.lmstudio_model, base_url=args.base_url)
-    else:
-        model = DeterministicCiDoubleModel()
+    model = _select_model(args.lmstudio_model, args.base_url)
     report = run_layer1_conformance(model=model)
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if report["all_conformance_checks_passed"] else 1
@@ -44,29 +61,38 @@ def cmd_demo(args: argparse.Namespace) -> int:
     profile = json.loads(fixture_path.read_text(encoding="utf-8"))
     owner_id = str(profile["owner_id"])
 
+    model = _select_model(args.lmstudio_model, args.base_url)
     custody = OwnerKeyCustody.deterministic_for_tests(owner_id, passphrase=args.passphrase)
     cas = FileSystemCasStore(store_dir)
     node = PersonalIntelligenceNode(
         owner_id=owner_id,
-        model=DeterministicCiDoubleModel(),
+        model=model,
         custody=custody,
         store=cas,
     )
 
+    capture_traces: list[dict[str, Any]] = []
     for blob in profile.get("blobs", []):
-        node.ingest_blob_with_claim(
+        turn = node.ingest_blob_with_claim(
             origin=blob["origin"],
             filename=blob["filename"],
             payload=blob["payload"],
             media_type=blob["media_type"],
             topic_key=blob["topic_key"],
             utterance_summary=blob["utterance_summary"],
-            structured_value=blob.get("structured_value"),
-            target_domain=blob.get("target_domain"),
-            target_item_path=blob.get("target_item_path"),
+            structured_value=blob.get("structured_value") if not args.unhinted else None,
+            target_domain=blob.get("target_domain") if not args.unhinted else None,
+            target_item_path=blob.get("target_item_path") if not args.unhinted else None,
             observed_at=blob["observed_at"],
         )
+        capture_traces.append(turn.trace.model_dump(mode="json"))
 
+    relay_pair = None
+    if args.track == "b":
+        phone_ep, comp_ep = pair_local_puppy_relay(owner_id=owner_id)
+        relay_pair = (phone_ep, TrustedComputerRelayWorker(endpoint=comp_ep, model=model))
+
+    handshake_outputs: list[dict[str, Any]] = []
     for req in profile.get("pchp_handshakes", []):
         crt, dat, _ = node.data_door.approve_grant(
             requester_id=req["requester_id"],
@@ -74,13 +100,24 @@ def cmd_demo(args: argparse.Namespace) -> int:
             purpose=req["purpose"],
             ttl_seconds=3600,
         )
-        node.answer_pchp_request(
+        ans = node.answer_pchp_request(
             dat_handle=dat,
             requester_id=req["requester_id"],
             requested_scopes=req["requested_scopes"],
             question=req["question"],
             thread_id=req["thread_id"],
             idempotency_key=req["idempotency_key"],
+            puppy_relay=relay_pair,
+        )
+        handshake_outputs.append(
+            {
+                "thread_id": req["thread_id"],
+                "question": req["question"],
+                "answer": ans.answer,
+                "cited_source_ids": list(ans.cited_source_ids),
+                "reported_missing_scopes": list(ans.reported_missing_scopes),
+                "trace": ans.trace.model_dump(mode="json"),
+            }
         )
         if req.get("revoke_after"):
             node.data_door.revoke_grant(crt.grant_id, reason="completed_one_shot_verification")
@@ -94,7 +131,21 @@ def cmd_demo(args: argparse.Namespace) -> int:
         + "\n",
         encoding="utf-8",
     )
-    print(json.dumps({"status": "demo_populated", "owner_id": owner_id, "store_dir": str(store_dir)}, indent=2))
+    print(
+        json.dumps(
+            {
+                "status": "demo_populated",
+                "owner_id": owner_id,
+                "model_id": model.model_id,
+                "track": f"track_{args.track}",
+                "store_dir": str(store_dir),
+                "capture_turns": len(capture_traces),
+                "handshakes": handshake_outputs,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
     return 0
 
 
@@ -144,6 +195,67 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     return 0 if (all_hce1 and chain_ok) else 1
 
 
+DEFAULT_JUDGE_PROMPTS: tuple[tuple[str, str], ...] = (
+    ("I currently work at Solaris Compute as Principal Architect.", "2026-11-20T10:00:00+00:00"),
+    ("My highest degree is an M.Tech in Computer Science from IIT Bombay.", "2026-11-20T10:05:00+00:00"),
+    ("I am vegetarian and strictly avoid tree nuts.", "2026-11-20T10:10:00+00:00"),
+)
+
+
+def cmd_judge_issue(args: argparse.Namespace) -> int:
+    model = _select_model(args.lmstudio_model, args.base_url)
+    node = PersonalIntelligenceNode(owner_id="owner_judge_eval", model=model)
+    candidates: list[CandidateQueueItem] = []
+    for idx, (utterance, obs) in enumerate(DEFAULT_JUDGE_PROMPTS, start=1):
+        src = WikiSourceRef(
+            source_id=mint_prefixed_id("wsr", f"judge_cand_{idx}".encode("utf-8")),
+            kind="owner_direct",
+            ref_id=f"cand_{idx}",
+            observed_at=obs,
+        )
+        turn = node.capture_memory_turn(
+            utterance=utterance,
+            source_ref=src,
+            topic_key=None,
+            observed_at=obs,
+        )
+        candidates.append(
+            CandidateQueueItem(
+                utterance=utterance,
+                observed_at=obs,
+                model_output={
+                    "domain": turn.claim.target_domain or turn.page_revision.folder,
+                    "item_path": turn.claim.target_item_path or turn.claim.topic_key,
+                    "value": turn.claim.structured_value,
+                    "summary": turn.claim.statement,
+                },
+            )
+        )
+
+    issued = issue_blind_review_queue(
+        run_id=args.run_id,
+        suite="iitb-superintelligence-memory-v1",
+        answerer_model=model.model_id,
+        candidates=candidates,
+        queue_dir=Path(args.queue_dir),
+        seal_path=Path(args.seal_path),
+    )
+    print(json.dumps(issued, indent=2, sort_keys=True))
+    return 0
+
+
+def cmd_judge_score(args: argparse.Namespace) -> int:
+    verdict_lines = Path(args.verdicts).read_text(encoding="utf-8").splitlines()
+    verdicts = [VerdictRecord.model_validate_json(line) for line in verdict_lines if line.strip()]
+    result = score_blind_review_queue(
+        queue_dir=Path(args.queue_dir),
+        seal_path=Path(args.seal_path),
+        verdicts=verdicts,
+    )
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0 if result["status"] == "VALID" else 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="hussh-memory",
@@ -164,12 +276,30 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to synthetic profile JSON.",
     )
     p_demo.add_argument("--passphrase", default="dev-test-seed", help="Local dev seed passphrase.")
+    p_demo.add_argument("--lmstudio-model", default="", help="Optional resident LM Studio model ID.")
+    p_demo.add_argument("--base-url", default="http://127.0.0.1:1234/v1", help="Loopback LM Studio URL.")
+    p_demo.add_argument("--track", choices=("a", "b"), default="a", help="Run Track A or Track B Puppy Relay.")
+    p_demo.add_argument("--unhinted", action="store_true", help="Omit domain/path hints so model infers them.")
     p_demo.set_defaults(func=cmd_demo)
 
     p_insp = sub.add_parser("inspect", help="Decrypt and inspect an owner's local store + PCHP receipts.")
     p_insp.add_argument("--store-dir", default=".local_store/demo_arjun", help="Encrypted directory to inspect.")
     p_insp.add_argument("--passphrase", default="dev-test-seed", help="Local dev seed passphrase.")
     p_insp.set_defaults(func=cmd_inspect)
+
+    p_ji = sub.add_parser("judge-issue", help="Issue a shuffled Layer-2 blind review queue + external seal.")
+    p_ji.add_argument("--run-id", default="run_live_01", help="Run identifier.")
+    p_ji.add_argument("--queue-dir", required=True, help="Output directory for unmarked review queue.")
+    p_ji.add_argument("--seal-path", required=True, help="External file path (outside queue-dir) for the seal.")
+    p_ji.add_argument("--lmstudio-model", default="", help="Optional resident LM Studio model ID.")
+    p_ji.add_argument("--base-url", default="http://127.0.0.1:1234/v1", help="Loopback LM Studio URL.")
+    p_ji.set_defaults(func=cmd_judge_issue)
+
+    p_js = sub.add_parser("judge-score", help="Score JSONL grader verdicts against the external seal.")
+    p_js.add_argument("--queue-dir", required=True, help="Directory holding review-queue.jsonl and manifest.")
+    p_js.add_argument("--seal-path", required=True, help="External seal JSON path.")
+    p_js.add_argument("--verdicts", required=True, help="JSONL file of VerdictRecord entries.")
+    p_js.set_defaults(func=cmd_judge_score)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

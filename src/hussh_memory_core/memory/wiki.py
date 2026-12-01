@@ -34,7 +34,9 @@ def _utc_now_iso() -> str:
 
 
 def _tokenize(text: str) -> set[str]:
-    return {tok for tok in re.findall(r"[a-z0-9_]{2,}", text.lower())}
+    tokens = {tok for tok in re.findall(r"[a-z0-9]{2,}", text.lower())}
+    tokens.update(tok for tok in re.findall(r"[a-z0-9_]{2,}", text.lower()))
+    return tokens
 
 
 class WikiPageRevision(BaseModel):

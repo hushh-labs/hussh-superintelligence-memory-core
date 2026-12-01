@@ -67,10 +67,12 @@ hussh-memory demo --store-dir .local_store/demo_arjun
 hussh-memory inspect --store-dir .local_store/demo_arjun
 ```
 
-To benchmark against a live open-weight model running locally in **LM Studio** (`http://127.0.0.1:1234/v1`):
+To benchmark and run the Track B Sealed Puppy Relay end-to-end against a live open-weight model running locally in **LM Studio** (`http://127.0.0.1:1234/v1`):
 
 ```bash
-hussh-memory conformance --lmstudio-model gemma-4-12b-qat
+hussh-memory conformance --lmstudio-model google/gemma-4-12b
+hussh-memory demo --store-dir .local_store/live_demo --lmstudio-model google/gemma-4-12b --track b --unhinted
+hussh-memory inspect --store-dir .local_store/live_demo
 ```
 
 ## Two Execution Tracks

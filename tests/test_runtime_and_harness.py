@@ -41,8 +41,28 @@ def test_layer1_conformance_and_cli_roundtrip(tmp_path: Path) -> None:
 
     store_dir = tmp_path / "encrypted_demo"
     fixture = Path(__file__).resolve().parents[1] / "datasets" / "public_dev" / "profile_01_arjun_mehta.json"
-    assert cli_main(["demo", "--store-dir", str(store_dir), "--fixture", str(fixture)]) == 0
+    assert cli_main(["demo", "--store-dir", str(store_dir), "--fixture", str(fixture), "--track", "b"]) == 0
     assert cli_main(["inspect", "--store-dir", str(store_dir)]) == 0
+
+    # CLI judge-issue + judge-score round-trip
+    q_dir = tmp_path / "cli_queue"
+    s_path = tmp_path / "cli_seals" / "cli_run.seal.json"
+    v_path = tmp_path / "cli_verdicts.jsonl"
+    assert cli_main(["judge-issue", "--queue-dir", str(q_dir), "--seal-path", str(s_path)]) == 0
+    seal_data = json.loads(s_path.read_text(encoding="utf-8"))
+    q_rows = [json.loads(line) for line in (q_dir / "review-queue.jsonl").read_text(encoding="utf-8").splitlines() if line]
+    verdict_lines = []
+    for row in q_rows:
+        rid = row["row_id"]
+        ctrl = seal_data["controls"].get(rid)
+        if ctrl and ctrl["kind"] == "negative":
+            verdict_lines.append(
+                json.dumps({"row_id": rid, "verdict": "wrong", "rule": ctrl["expected_rule"], "citation": str(row["model_output"]["value"])})
+            )
+        else:
+            verdict_lines.append(json.dumps({"row_id": rid, "verdict": "correct"}))
+    v_path.write_text("\n".join(verdict_lines) + "\n", encoding="utf-8")
+    assert cli_main(["judge-score", "--queue-dir", str(q_dir), "--seal-path", str(s_path), "--verdicts", str(v_path)]) == 0
 
 
 def test_layer2_blind_judge_valid_and_void_controls(tmp_path: Path) -> None:

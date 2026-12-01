@@ -33,16 +33,65 @@ from .local_model import LocalModelPort, ModelTurnOutput
 CAPTURE_SYSTEM_PROMPT = (
     "You are the on-device hussh Personal Wiki Autowriter. "
     "Extract only durable owner facts from the input JSON, never invent values, "
-    "resolve relative dates against observed_at, and return strict JSON with keys: "
-    "folder, title, topic_key, statement, structured_value, target_domain, target_item_path."
+    "and resolve relative dates against `observed_at`. "
+    "Canonical PKM `(target_domain, target_item_path)` mappings when applicable:\n"
+    "- current_employer -> ('career', 'employment.current_employer')\n"
+    "- current_role -> ('career', 'employment.current_role')\n"
+    "- employment_start_date -> ('career', 'employment.start_date')\n"
+    "- employment_history -> ('career', 'employment.history')\n"
+    "- highest_degree -> ('education', 'academic.highest_degree')\n"
+    "- graduation_year -> ('education', 'academic.graduation_year')\n"
+    "- dietary_restrictions -> ('prefs', 'dietary.restrictions')\n"
+    "- travel_seat_preference -> ('prefs', 'travel.seat_preference')\n"
+    "- relocation_budget -> ('wants', 'housing.relocation_budget')\n"
+    "- full_name -> ('profile', 'identity.full_name')\n"
+    "- current_city -> ('profile', 'contact.city')\n"
+    "Preserve explicit `topic_key`, `target_domain`, or `target_item_path` when supplied in input; "
+    "when omitted (null), infer the best matching canonical mapping from `utterance`. "
+    "`structured_value` must be the concise extracted value itself (for example 'Nova Labs' or '2026-11-15')."
 )
 
 SYNTHESIS_SYSTEM_PROMPT = (
     "You are the on-device hussh Personal Superintelligence answering a PCHP-scoped request. "
-    "Use ONLY the provided `facts` and `citations` inside the Sealed Envelope, report every entry in "
-    "`missing_scopes` honestly without guessing, and return strict JSON with keys: "
-    "answer, cited_source_ids, reported_missing_scopes."
+    "Use ONLY the provided `facts` and `citations` inside the Sealed Envelope. "
+    "Include every `source_id` you relied upon in `cited_source_ids`. "
+    "Copy every scope listed in `missing_scopes` into `reported_missing_scopes` and explicitly "
+    "state in `answer` which requested scopes are missing rather than guessing or inventing values."
 )
+
+MEMORY_CAPTURE_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "folder": {"type": "string"},
+        "title": {"type": "string"},
+        "topic_key": {"type": "string"},
+        "statement": {"type": "string"},
+        "structured_value": {"type": "string"},
+        "target_domain": {"type": ["string", "null"]},
+        "target_item_path": {"type": ["string", "null"]},
+    },
+    "required": [
+        "folder",
+        "title",
+        "topic_key",
+        "statement",
+        "structured_value",
+        "target_domain",
+        "target_item_path",
+    ],
+    "additionalProperties": False,
+}
+
+PCHP_SYNTHESIS_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "string"},
+        "cited_source_ids": {"type": "array", "items": {"type": "string"}},
+        "reported_missing_scopes": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["answer", "cited_source_ids", "reported_missing_scopes"],
+    "additionalProperties": False,
+}
 
 
 class ExecutionTrace(BaseModel):
@@ -96,10 +145,12 @@ class TrustedComputerRelayWorker:
         inner_type, body = self.endpoint.open_frame(request_frame)
         if inner_type != "inference.request":
             raise ValueError(f"Unsupported inner frame type {inner_type!r}")
+        raw_schema = body.get("json_schema")
         turn: ModelTurnOutput = self.model.generate_json(
             system_prompt=str(body["system_prompt"]),
             user_prompt=str(body["user_prompt"]),
             schema_name=str(body.get("schema_name") or "response"),
+            json_schema=raw_schema if isinstance(raw_schema, dict) else None,
         )
         return self.endpoint.seal_frame(
             "inference.response",
@@ -138,8 +189,8 @@ class PersonalIntelligenceNode:
         self,
         *,
         utterance: str,
-        topic_key: str,
         source_ref: WikiSourceRef,
+        topic_key: str | None = None,
         suggested_folder: str = "general",
         suggested_title: str = "Owner Notes",
         structured_value: Any = None,
@@ -162,6 +213,7 @@ class PersonalIntelligenceNode:
             system_prompt=CAPTURE_SYSTEM_PROMPT,
             user_prompt=json.dumps(prompt_obj, sort_keys=True),
             schema_name="memory_capture",
+            json_schema=MEMORY_CAPTURE_JSON_SCHEMA,
         )
         parsed = json.loads(turn_out.content)
 
@@ -244,6 +296,7 @@ class PersonalIntelligenceNode:
                 system_prompt=SYNTHESIS_SYSTEM_PROMPT,
                 user_prompt=synthesis_input,
                 schema_name="pchp_synthesis",
+                json_schema=PCHP_SYNTHESIS_JSON_SCHEMA,
             )
             track: Literal["track_a_phone", "track_b_puppy_relay"] = "track_a_phone"
             frames = 0
@@ -255,6 +308,7 @@ class PersonalIntelligenceNode:
                     "system_prompt": SYNTHESIS_SYSTEM_PROMPT,
                     "user_prompt": synthesis_input,
                     "schema_name": "pchp_synthesis",
+                    "json_schema": PCHP_SYNTHESIS_JSON_SCHEMA,
                 },
             )
             sealed_resp = computer_worker.handle_sealed_frame(sealed_req)

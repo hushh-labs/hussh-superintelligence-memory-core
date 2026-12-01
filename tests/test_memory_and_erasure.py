@@ -118,6 +118,22 @@ def test_supersession_retraction_and_pkm_projection_invariants() -> None:
     live_doc = pkm.get_document_optional("career", "employment.current_employer")
     assert live_doc is not None and live_doc.value == "Nova Labs" and live_doc.exposure_eligibility is True
 
+    # Regression guard (caught on live Gemma 4 12B): concise statement ("Nova Labs") with snake_case
+    # `topic_key="current_employer"` must still match natural-language `recall("employer")`!
+    concise_rev, concise_claim, _ = wiki.upsert_claim(
+        folder="career",
+        title="Work",
+        topic_key="current_employer",
+        statement="Nova Labs",
+        sources=(src,),
+        structured_value="Nova Labs",
+        target_domain="career",
+        target_item_path="employment.current_employer",
+    )
+    recalled = wiki.recall("employer")
+    assert any(r.get("claim_id") == concise_claim.claim_id for r in recalled)
+    pkm.project_wiki_claim(page_id=concise_rev.page_id, page_revision=concise_rev.revision, claim=concise_claim)
+
     # Negative controls: CAS revision mismatch & secret credential rejection
     with pytest.raises(MemoryRefused) as cas_err:
         pkm.put_document(

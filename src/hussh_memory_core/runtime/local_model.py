@@ -52,6 +52,27 @@ class ModelTurnOutput:
         return self.prompt_tokens + self.completion_tokens
 
 
+DEFAULT_GENERIC_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}},
+    "required": ["ok"],
+    "additionalProperties": True,
+}
+
+
+def strip_markdown_json_fence(raw: str) -> str:
+    """Strip optional ```json ... ``` fences when non-strict endpoints return fenced JSON."""
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        cleaned = "\n".join(lines).strip()
+    return cleaned
+
+
 class LocalModelPort(Protocol):
     """Minimal port implemented by resident local models (LM Studio loopback) and CI doubles."""
 
@@ -64,6 +85,7 @@ class LocalModelPort(Protocol):
         system_prompt: str,
         user_prompt: str,
         schema_name: str = "response",
+        json_schema: dict[str, Any] | None = None,
     ) -> ModelTurnOutput: ...
 
 
@@ -77,7 +99,7 @@ class LmStudioLoopbackModel:
         *,
         model_id: str,
         base_url: str = "http://127.0.0.1:1234/v1",
-        timeout_seconds: float = 45.0,
+        timeout_seconds: float = 60.0,
         temperature: float = 0.0,
     ) -> None:
         if not model_id or not model_id.strip() or "://" in model_id:
@@ -92,6 +114,9 @@ class LmStudioLoopbackModel:
         try:
             with urllib.request.urlopen(req, timeout=5.0) as resp:  # noqa: S310 - loopback verified above
                 body = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise LocalModelRefused("LMSTUDIO_HTTP_ERROR", f"HTTP {exc.code}: {detail}") from exc
         except urllib.error.URLError as exc:
             raise LocalModelRefused("LMSTUDIO_UNREACHABLE", str(exc)) from exc
         data = body.get("data", [])
@@ -103,7 +128,9 @@ class LmStudioLoopbackModel:
         system_prompt: str,
         user_prompt: str,
         schema_name: str = "response",
+        json_schema: dict[str, Any] | None = None,
     ) -> ModelTurnOutput:
+        effective_schema = json_schema or DEFAULT_GENERIC_JSON_SCHEMA
         payload = {
             "model": self.model_id,
             "temperature": self.temperature,
@@ -111,7 +138,14 @@ class LmStudioLoopbackModel:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            "response_format": {"type": "json_object"},
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_name,
+                    "strict": True,
+                    "schema": effective_schema,
+                },
+            },
         }
         encoded = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
@@ -124,6 +158,9 @@ class LmStudioLoopbackModel:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # noqa: S310
                 raw_resp = resp.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise LocalModelRefused("LMSTUDIO_CALL_FAILED", f"HTTP {exc.code}: {detail}") from exc
         except urllib.error.URLError as exc:
             raise LocalModelRefused("LMSTUDIO_CALL_FAILED", str(exc)) from exc
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
@@ -132,7 +169,7 @@ class LmStudioLoopbackModel:
         choices = parsed.get("choices") or []
         if not choices:
             raise LocalModelRefused("LMSTUDIO_EMPTY_CHOICES", "No choices returned")
-        content = str(choices[0].get("message", {}).get("content") or "").strip()
+        content = strip_markdown_json_fence(str(choices[0].get("message", {}).get("content") or ""))
         usage = parsed.get("usage") or {}
         return ModelTurnOutput(
             model_id=self.model_id,
@@ -159,6 +196,7 @@ class DeterministicCiDoubleModel:
         system_prompt: str,
         user_prompt: str,
         schema_name: str = "response",
+        json_schema: dict[str, Any] | None = None,
     ) -> ModelTurnOutput:
         t0 = time.perf_counter()
         if schema_name in self._scripted:
@@ -182,12 +220,13 @@ class DeterministicCiDoubleModel:
     def _default_structured_response(self, schema_name: str, user_prompt: str) -> dict[str, Any]:
         req = json.loads(user_prompt)
         if schema_name == "memory_capture":
+            inferred_topic = req.get("topic_key") or "general_fact"
             return {
                 "folder": req.get("suggested_folder", "career"),
                 "title": req.get("suggested_title", "Profile Notes"),
-                "topic_key": req["topic_key"],
+                "topic_key": inferred_topic,
                 "statement": req["utterance"],
-                "structured_value": req.get("structured_value", req["utterance"]),
+                "structured_value": req.get("structured_value") or req["utterance"],
                 "target_domain": req.get("target_domain"),
                 "target_item_path": req.get("target_item_path"),
             }
