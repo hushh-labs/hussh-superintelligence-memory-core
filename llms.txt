@@ -1,0 +1,29 @@
+# hussh Superintelligence Memory Core
+
+> Zero-bloat Apache-2.0 Python core for On-Device Personal Superintelligence: unified encrypted Blob Objects, Personal Wiki Autowriter, schema-flexible NoSQL PKM Document Store, channel-agnostic PCHP Data Door (CRT, HFG: DAT, Sealed Envelope, Hash-Chained Transparency Log), Track B Sealed Puppy Relay (X25519 + AES-256-GCM), loopback-only LM Studio runtime port, and two-layer conformance + blind evaluation harness.
+
+## Entrypoints
+
+- [README.md](README.md): Human architectural overview, visual topology, quickstart, and Track A / Track B summary.
+- [AGENTS.md](AGENTS.md): Binding coding-agent rules separating frozen security/evaluation seams from open model and orchestration seams.
+- [docs/README.md](docs/README.md): Canonical documentation hub.
+
+## Architecture and Protocol Contracts
+
+- [docs/memory-and-blobs.md](docs/memory-and-blobs.md): Unified Encrypted Blob Object Store (`files`, `connector:*`, `wiki`), Personal Wiki supersession and cryptographic erasure (`forget`), and schema-flexible PKM CAS projections (`wiki_claim_projection_v1`).
+- [docs/pchp-and-puppy-relay.md](docs/pchp-and-puppy-relay.md): PCHP Data Door four primitives (CRT, DAT, Sealed Envelope, Hash-Chained Transparency Log), fail-closed scope tiers, pairwise subject pseudonyms, and Track B Sealed Puppy Relay wire contract.
+- [docs/harness-and-tracks.md](docs/harness-and-tracks.md): Loopback-only LM Studio port, Track A and Track B rules, separate `T_model` vs `T_commit` telemetry, Layer-2 Puppy One blind review queue, and pre-registered organizer holdout SHA-256 commitment.
+
+## Source Modules
+
+- [src/hussh_memory_core/custody.py](src/hussh_memory_core/custody.py): Per-item HKDF-SHA256 + AES-256-GCM envelope custody (`HCE1`) and O(1) DEK shredding.
+- [src/hussh_memory_core/memory/](src/hussh_memory_core/memory/): `cas.py`, `contracts.py`, `blobs.py`, `wiki.py`, and `pkm.py`.
+- [src/hussh_memory_core/pchp/](src/hussh_memory_core/pchp/): `scope_registry.py`, `ledger.py`, `data_door.py`, and `puppy_relay.py`.
+- [src/hussh_memory_core/runtime/](src/hussh_memory_core/runtime/): `local_model.py` (`LmStudioLoopbackModel` + optional Google ADK `BaseLlm` bridge) and `agent_loop.py`.
+- [src/hussh_memory_core/harness/](src/hussh_memory_core/harness/): `conformance.py` and `blind_judge.py`.
+- [src/hussh_memory_core/cli.py](src/hussh_memory_core/cli.py): `hussh-memory` CLI (`conformance`, `demo`, `inspect`).
+
+## Datasets and Tests
+
+- [datasets/public_dev/README.md](datasets/public_dev/README.md): Synthetic fictional profile fixtures (`profile_01_arjun_mehta.json`).
+- [tests/](tests/): Focused boundary and negative-control test suites.

@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hussh-memory-core"
+version = "0.1.0"
+description = "Zero-bloat on-device personal superintelligence memory core, PCHP Data Door, Sealed Puppy Relay, and blind evaluation harness."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+authors = [
+  { name = "hussh Engineering" }
+]
+dependencies = [
+  "cryptography>=42.0.0",
+  "pydantic>=2.7.0",
+]
+
+[project.optional-dependencies]
+adk = [
+  "google-adk>=1.0.0",
+]
+docs-readers = [
+  "pypdf>=4.0.0",
+  "python-docx>=1.1.0",
+]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[project.scripts]
+hussh-memory = "hussh_memory_core.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

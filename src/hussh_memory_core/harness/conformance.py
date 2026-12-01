@@ -1,0 +1,380 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Layer-1 Conformance & Resource Profiler verifying Memory, PCHP, Puppy Relay, and Loopback rules."""
+
+from __future__ import annotations
+
+import platform
+import resource
+import statistics
+from typing import Any
+
+from ..custody import CustodyRefused, OwnerKeyCustody
+from ..memory import (
+    InMemoryCasStore,
+    MemoryRefused,
+    WikiSourceRef,
+    mint_prefixed_id,
+)
+from ..pchp import (
+    PchpHandshakeRequest,
+    PchpRefused,
+    PuppyRelayError,
+    pair_local_puppy_relay,
+)
+from ..runtime import (
+    DeterministicCiDoubleModel,
+    LocalModelPort,
+    LocalModelRefused,
+    PersonalIntelligenceNode,
+    TrustedComputerRelayWorker,
+    assert_loopback_endpoint,
+)
+
+
+def current_peak_rss_mb() -> float:
+    """Return peak resident set size in MiB (`ru_maxrss` is bytes on macOS, KiB on Linux)."""
+    raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    if platform.system() == "Darwin":
+        return round(raw / (1024.0 * 1024.0), 2)
+    return round(raw / 1024.0, 2)
+
+
+def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any]:
+    """Execute all 12 core architectural & security gates and measure `T_model` vs `T_commit` separately."""
+    active_model: LocalModelPort = model or DeterministicCiDoubleModel()
+    custody = OwnerKeyCustody(owner_id="owner_arjun_01")
+    cas = InMemoryCasStore()
+    node = PersonalIntelligenceNode(
+        owner_id="owner_arjun_01",
+        model=active_model,
+        custody=custody,
+        store=cas,
+    )
+
+    checks: dict[str, bool] = {}
+    t_model_samples: list[float] = []
+    t_commit_samples: list[float] = []
+    total_tokens = 0
+    semantic_clean = True
+
+    # 1 & 2: Unified Blob Space + Ciphertext-at-Rest Verification
+    csv_payload = "company,role,start_date\nVertex Robotics,ML Intern,2025-05-15\n"
+    turn1 = node.ingest_blob_with_claim(
+        origin="files",
+        filename="employment_history.csv",
+        payload=csv_payload,
+        media_type="text/csv",
+        topic_key="current_employer",
+        utterance_summary="Current employer is Vertex Robotics",
+        structured_value="Vertex Robotics",
+        target_domain="career",
+        target_item_path="employment.current_employer",
+        observed_at="2026-10-01T09:00:00+00:00",
+    )
+    t_model_samples.append(turn1.trace.t_model_ms)
+    t_commit_samples.append(turn1.trace.t_commit_ms)
+    total_tokens += turn1.trace.total_tokens
+    semantic_clean = semantic_clean and turn1.trace.semantic_boundary_clean
+
+    raw_blobs = [cas.raw_bytes_for_audit(k) or b"" for k in cas.list_keys()]
+    checks["ciphertext_at_rest"] = bool(raw_blobs) and all(
+        b.startswith(b"HCE1") and b"Vertex Robotics" not in b and b"arjun" not in b.lower()
+        for b in raw_blobs
+    )
+
+    # Connector blob + Wiki compiled blob live in the same `EncryptedBlobStore`
+    conn_desc = node.blobs.put_blob(
+        origin="connector:mail_gateway",
+        filename="offer_update.txt",
+        payload="Joined Nova Labs as Staff Intelligence Engineer starting 2026-11-15.",
+        media_type="text/plain",
+        observed_at="2026-11-15T10:00:00+00:00",
+    )
+    origins = {d.origin for d in node.blobs.list_blobs()}
+    checks["unified_blob_space"] = {"files", "wiki", "connector:mail_gateway"}.issubset(origins)
+
+    # 3: Fact Supersession across Wiki, `hot.md`, and PKM
+    src2 = WikiSourceRef(
+        source_id=mint_prefixed_id("wsr", b"turn-nova-labs"),
+        kind="blob_object",
+        ref_id=conn_desc.blob_id,
+        observed_at="2026-11-15T10:00:00+00:00",
+        excerpt="Joined Nova Labs starting 2026-11-15",
+    )
+    turn2 = node.capture_memory_turn(
+        utterance="Current employer is Nova Labs",
+        topic_key="current_employer",
+        source_ref=src2,
+        suggested_folder="career",
+        suggested_title="Owner Notes",
+        structured_value="Nova Labs",
+        target_domain="career",
+        target_item_path="employment.current_employer",
+        observed_at="2026-11-15T10:00:00+00:00",
+    )
+    t_model_samples.append(turn2.trace.t_model_ms)
+    t_commit_samples.append(turn2.trace.t_commit_ms)
+    total_tokens += turn2.trace.total_tokens
+    semantic_clean = semantic_clean and turn2.trace.semantic_boundary_clean
+
+    recalled_active = node.wiki.recall("employer")
+    pkm_emp = node.pkm.get_document_optional("career", "employment.current_employer")
+    checks["fact_supersession"] = (
+        turn1.claim.claim_id in turn2.superseded_claim_ids
+        and pkm_emp is not None
+        and pkm_emp.value == "Nova Labs"
+        and "Nova Labs" in node.wiki.hot_digest()
+        and "Vertex Robotics" not in node.wiki.hot_digest()
+        and any(r.get("structured_value") == "Nova Labs" for r in recalled_active)
+    )
+
+    # 4: Cryptographic Erasure (`forget`) shreds DEKs even if raw ciphertext is retained
+    temp_desc = node.blobs.put_blob(
+        origin="files",
+        filename="ephemeral_note.txt",
+        payload="Temporary boarding pass QR",
+        media_type="text/plain",
+    )
+    saved_ct = cas.raw_bytes_for_audit(f"blobs/{temp_desc.blob_id}.hce")
+    assert saved_ct is not None
+    tb = node.blobs.forget_blob(temp_desc.blob_id)
+    erased_refused = False
+    try:
+        custody.open(
+            namespace="blobs",
+            item_id=temp_desc.blob_id,
+            object_path=f"blobs/{temp_desc.blob_id}.hce",
+            blob=saved_ct,
+        )
+    except CustodyRefused as exc:
+        erased_refused = exc.code == "CUSTODY_KEY_ERASED"
+    checks["cryptographic_erasure"] = tb.shredded_key_slots >= 1 and erased_refused
+
+    # 5: Specialist Disagreement Protection on PKM
+    node.pkm.put_document(
+        domain="education",
+        item_path="academic.highest_degree",
+        value="B.Tech CSE, IIT Bombay",
+        source_refs=(src2,),
+        writer_authority="specialist",
+    )
+    _, conflicting_claim, _ = node.wiki.upsert_claim(
+        folder="education",
+        title="Academic Profile",
+        topic_key="highest_degree",
+        statement="PhD Physics",
+        sources=(src2,),
+        structured_value="PhD Physics",
+        target_domain="education",
+        target_item_path="academic.highest_degree",
+    )
+    conflict_receipt = node.pkm.project_wiki_claim(
+        page_id=mint_prefixed_id("wpg", b"page:education_academic_profile"),
+        page_revision=1,
+        claim=conflicting_claim,
+    )
+    protected_doc = node.pkm.get_document_optional("education", "academic.highest_degree")
+    checks["pkm_specialist_conflict_guard"] = (
+        conflict_receipt.state == "conflicted"
+        and not conflict_receipt.exposure_eligibility
+        and protected_doc is not None
+        and protected_doc.value == "B.Tech CSE, IIT Bombay"
+    )
+
+    # 6, 7 & 8: PCHP Handshake, Anti-Broadening Fence, Missing-Field Honesty, Idempotency & Revocation
+    knock = node.data_door.submit_handshake_request(
+        PchpHandshakeRequest(
+            request_id="req_01",
+            requester_id="verifier.acme.example",
+            requested_scopes=(
+                "story.career.current_employer",
+                "story.career.start_date",
+                "unknown.unregistered.secret",
+            ),
+            purpose="Employment verification thread",
+            ttl_seconds=1800,
+        )
+    )
+    crt, dat_handle, _ = node.data_door.approve_grant(
+        requester_id="verifier.acme.example",
+        scopes=(
+            "story.career.current_employer",
+            "story.career.start_date",
+            "story.career.current_role",
+            "unknown.unregistered.secret",
+        ),
+        purpose="Employment verification thread",
+        ttl_seconds=1800,
+    )
+
+    # While an active `career` grant exists, a newly projected `career` leaf stays `private_candidate`!
+    turn_role = node.capture_memory_turn(
+        utterance="Current role is Staff Intelligence Engineer",
+        topic_key="current_role",
+        source_ref=src2,
+        suggested_folder="career",
+        suggested_title="Owner Notes",
+        structured_value="Staff Intelligence Engineer",
+        target_domain="career",
+        target_item_path="employment.current_role",
+    )
+    checks["pkm_anti_broadening_fence"] = (
+        turn_role.projection_receipt is not None
+        and turn_role.projection_receipt.state == "private_candidate"
+        and not turn_role.projection_receipt.exposure_eligibility
+    )
+
+    # Ungranted scope must be refused
+    ungranted_blocked = False
+    try:
+        node.data_door.read_scoped(
+            dat_handle=dat_handle,
+            requester_id="verifier.acme.example",
+            requested_scopes=("prefs.dietary.restrictions",),
+        )
+    except PchpRefused as exc:
+        ungranted_blocked = exc.code == "PCHP_SCOPE_NOT_GRANTED"
+
+    # Answer Track A request where `current_employer` exists (`Nova Labs`) and `start_date` is missing
+    ans_a = node.answer_pchp_request(
+        dat_handle=dat_handle,
+        requester_id="verifier.acme.example",
+        requested_scopes=("story.career.current_employer", "story.career.start_date"),
+        question="Confirm current employer and start date.",
+        thread_id="thr_01",
+        idempotency_key="msg_001",
+    )
+    t_model_samples.append(ans_a.trace.t_model_ms)
+    t_commit_samples.append(ans_a.trace.t_commit_ms)
+    total_tokens += ans_a.trace.total_tokens
+
+    checks["pchp_fail_closed_scopes_and_missing_honesty"] = (
+        knock["status"] == "CONSENT_REQUIRED"
+        and "unknown.unregistered.secret" in crt.unmapped_scopes
+        and ungranted_blocked
+        and "Nova Labs" in ans_a.answer
+        and "story.career.start_date" in ans_a.envelope.missing_scopes
+        and "story.career.start_date" in ans_a.reported_missing_scopes
+    )
+
+    # Idempotent retry does not append a second READ receipt
+    ledger_len_before = len(node.data_door.ledger.entries())
+    env_retry, _ = node.data_door.read_scoped(
+        dat_handle=dat_handle,
+        requester_id="verifier.acme.example",
+        requested_scopes=("story.career.current_employer", "story.career.start_date"),
+        thread_id="thr_01",
+        idempotency_key="msg_001",
+    )
+    idempotent_ok = (
+        len(node.data_door.ledger.entries()) == ledger_len_before
+        and env_retry.envelope_id == ans_a.envelope.envelope_id
+    )
+
+    # 10: Track B Sealed Puppy Relay execution + anti-replay + direction-violation defense
+    phone_ep, comp_ep = pair_local_puppy_relay(owner_id="owner_arjun_01")
+    worker = TrustedComputerRelayWorker(endpoint=comp_ep, model=active_model)
+    ans_b = node.answer_pchp_request(
+        dat_handle=dat_handle,
+        requester_id="verifier.acme.example",
+        requested_scopes=("story.career.current_employer",),
+        question="Follow-up: reconfirm active employer via Track B.",
+        thread_id="thr_01",
+        idempotency_key="msg_002",
+        puppy_relay=(phone_ep, worker),
+    )
+    t_model_samples.append(ans_b.trace.t_model_ms)
+    t_commit_samples.append(ans_b.trace.t_commit_ms)
+    total_tokens += ans_b.trace.total_tokens
+
+    # Replay & direction checks on Puppy Relay
+    sample_frame = phone_ep.seal_frame("ping", {"ok": True})
+    comp_ep.open_frame(sample_frame)
+    replay_blocked = False
+    try:
+        comp_ep.open_frame(sample_frame)
+    except PuppyRelayError as exc:
+        replay_blocked = exc.code == "RELAY_REPLAY_DETECTED"
+
+    direction_blocked = False
+    try:
+        comp_ep.seal_frame("inference.request", {"evil": True})
+    except PuppyRelayError as exc:
+        direction_blocked = exc.code == "RELAY_DIRECTION_VIOLATION"
+
+    checks["track_b_puppy_relay_security"] = (
+        ans_b.trace.track == "track_b_puppy_relay"
+        and ans_b.trace.relay_frames_exchanged == 2
+        and "Nova Labs" in ans_b.answer
+        and replay_blocked
+        and direction_blocked
+    )
+
+    # Revoke grant and verify immediate read denial
+    node.data_door.revoke_grant(crt.grant_id)
+    revoked_blocked = False
+    try:
+        node.data_door.read_scoped(
+            dat_handle=dat_handle,
+            requester_id="verifier.acme.example",
+            requested_scopes=("story.career.current_employer",),
+            idempotency_key="msg_003",
+        )
+    except PchpRefused as exc:
+        revoked_blocked = exc.code == "PCHP_GRANT_REVOKED"
+    checks["pchp_revocation_and_idempotency"] = idempotent_ok and revoked_blocked
+
+    # 9: Hash-Chained Transparency Log Verification + Tamper Detection
+    chain_valid, _ = node.data_door.ledger.verify_chain()
+    tampered_entries = list(node.data_door.ledger.entries())
+    tampered_entries[0] = tampered_entries[0].model_copy(update={"purpose": "Forged purpose"})
+    tampered_valid, tamper_code = node.data_door.ledger.verify_chain(tampered_entries)
+    checks["pchp_transparency_log_integrity"] = (
+        chain_valid and not tampered_valid and tamper_code == "HASH_TAMPERED at seq 1"
+    )
+
+    # 11: Loopback-only endpoint enforcement (`127.0.0.1.evil.example` and cloud URLs blocked)
+    loopback_ok = assert_loopback_endpoint("http://127.0.0.1:1234/v1") == "http://127.0.0.1:1234/v1"
+    spoof_blocked = False
+    cloud_blocked = False
+    try:
+        assert_loopback_endpoint("http://127.0.0.1.evil.example/v1")
+    except LocalModelRefused:
+        spoof_blocked = True
+    try:
+        assert_loopback_endpoint("https://api.openai.com/v1")
+    except LocalModelRefused:
+        cloud_blocked = True
+    checks["loopback_only_model_guard"] = loopback_ok and spoof_blocked and cloud_blocked
+
+    # Non-externalizable domain guard
+    internal_blocked = False
+    try:
+        node.wiki.upsert_claim(
+            folder="secrets",
+            title="Vault Keys",
+            topic_key="key",
+            statement="Internal note",
+            sources=(src2,),
+            target_domain="secrets",
+            target_item_path="api.token",
+        )
+    except MemoryRefused as exc:
+        internal_blocked = exc.code == "PKM_DOMAIN_NON_EXTERNALIZABLE"
+    checks["non_externalizable_domain_guard"] = internal_blocked
+
+    all_passed = all(checks.values()) and semantic_clean
+    return {
+        "all_conformance_checks_passed": all_passed,
+        "checks": checks,
+        "telemetry": {
+            "model_id": active_model.model_id,
+            "leaderboard_eligible": not active_model.is_ci_test_double,
+            "semantic_boundary_clean": semantic_clean,
+            "t_model_p50_ms": round(statistics.median(t_model_samples), 3),
+            "t_commit_p50_ms": round(statistics.median(t_commit_samples), 3),
+            "total_tokens": total_tokens,
+            "peak_rss_mb": current_peak_rss_mb(),
+            "note": "T_model and T_commit are intentionally kept separate and never summed.",
+        },
+    }

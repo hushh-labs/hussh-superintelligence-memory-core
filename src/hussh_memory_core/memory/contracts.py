@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Closed identifiers, provenance contracts, secret stripping, and refusal codes for core memory."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+WIKI_HOT_MAX_CHARS = 8_000
+WIKI_RETRIEVED_MAX_CHARS = 6_000
+MAX_PAGE_BODY_CHARS = 64_000
+MAX_CLAIM_CHARS = 1_000
+
+NON_EXTERNALIZABLE_DOMAINS: frozenset[str] = frozenset(
+    {
+        "one_memory",
+        "one_todos",
+        "source_library",
+        "one_wiki",
+        "secrets",
+        "device_intent",
+        "financial",
+        "identity",
+        "consent",
+        "runtime_secrets",
+        "wallet",
+    }
+)
+
+NON_REQUESTABLE_PROJECTION_STATES: frozenset[str] = frozenset(
+    {"private_candidate", "empty", "failed", "pending", "stale", "conflicted"}
+)
+
+_BLOB_ID_RE = re.compile(r"^blb_[0-9a-f]{16}$")
+_PAGE_ID_RE = re.compile(r"^wpg_[0-9a-f]{16}$")
+_CLAIM_ID_RE = re.compile(r"^wcl_[0-9a-f]{16}$")
+_SOURCE_ID_RE = re.compile(r"^wsr_[0-9a-f]{16}$")
+_TOMBSTONE_ID_RE = re.compile(r"^wtb_[0-9a-f]{16}$")
+_PROJECTION_ID_RE = re.compile(r"^wpr_[0-9a-f]{16}$")
+_ORIGIN_RE = re.compile(r"^(?:files|wiki|connector:[a-z0-9_]{1,32})$")
+_DOMAIN_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
+_ITEM_PATH_RE = re.compile(r"^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*){0,15}$")
+
+_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"\bHFG:[A-Za-z0-9_-]+\.[0-9a-f]{64}\b"),
+)
+
+
+class MemoryRefused(Exception):
+    """Typed closed refusal raised across blob, wiki, and PKM operations."""
+
+    def __init__(self, code: str, message: str = "") -> None:
+        self.code = code
+        self.message = message or code
+        super().__init__(f"{code}: {self.message}" if message else code)
+
+
+def mint_prefixed_id(prefix: str, seed_bytes: bytes) -> str:
+    digest = hashlib.sha256(seed_bytes).hexdigest()[:16]
+    return f"{prefix}_{digest}"
+
+
+def validate_blob_id(value: str) -> str:
+    if not isinstance(value, str) or not _BLOB_ID_RE.fullmatch(value):
+        raise MemoryRefused("MEMORY_INVALID_BLOB_ID", str(value))
+    return value
+
+
+def validate_page_id(value: str) -> str:
+    if not isinstance(value, str) or not _PAGE_ID_RE.fullmatch(value):
+        raise MemoryRefused("WIKI_INVALID_PAGE_ID", str(value))
+    return value
+
+
+def validate_claim_id(value: str) -> str:
+    if not isinstance(value, str) or not _CLAIM_ID_RE.fullmatch(value):
+        raise MemoryRefused("WIKI_INVALID_CLAIM_ID", str(value))
+    return value
+
+
+def validate_origin(value: str) -> str:
+    if not isinstance(value, str) or not _ORIGIN_RE.fullmatch(value):
+        raise MemoryRefused(
+            "BLOB_INVALID_ORIGIN",
+            f"Origin must be 'files', 'wiki', or 'connector:<source>', got {value!r}",
+        )
+    return value
+
+
+def validate_domain(value: str, *, allow_internal: bool = False) -> str:
+    if not isinstance(value, str):
+        raise MemoryRefused("PKM_INVALID_DOMAIN", "Domain must be a string")
+    cleaned = value.strip().lower()
+    if not _DOMAIN_RE.fullmatch(cleaned):
+        raise MemoryRefused("PKM_INVALID_DOMAIN", f"Invalid domain slug: {value!r}")
+    if not allow_internal and cleaned in NON_EXTERNALIZABLE_DOMAINS:
+        raise MemoryRefused("PKM_DOMAIN_NON_EXTERNALIZABLE", cleaned)
+    return cleaned
+
+
+def validate_item_path(value: str) -> str:
+    if not isinstance(value, str) or not _ITEM_PATH_RE.fullmatch(value):
+        raise MemoryRefused("PKM_INVALID_ITEM_PATH", f"Invalid dotted item_path: {value!r}")
+    return value
+
+
+def strip_secret_spans(text: str) -> tuple[str, int]:
+    """Redact raw credentials/tokens before persisting into Wiki claims or PKM documents."""
+    redacted = text
+    count = 0
+    for pattern in _SECRET_PATTERNS:
+        redacted, n = pattern.subn("[REDACTED_SECRET]", redacted)
+        count += n
+    return redacted, count
+
+
+class WikiSourceRef(BaseModel):
+    """Verifiable provenance pointer linking a Wiki claim or PKM projection to its origin."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source_id: str
+    kind: Literal["blob_object", "interaction_turn", "pkm_record", "owner_direct"]
+    ref_id: str
+    observed_at: str
+    excerpt: str = ""
+
+    @field_validator("source_id")
+    @classmethod
+    def _check_source_id(cls, v: str) -> str:
+        if not _SOURCE_ID_RE.fullmatch(v):
+            raise ValueError(f"Invalid source_id {v!r}")
+        return v
+
+
+class WikiClaim(BaseModel):
+    """Atomic, cited personal fact with explicit supersession and retraction lineage."""
+
+    model_config = ConfigDict(frozen=True)
+
+    claim_id: str
+    topic_key: str
+    statement: str = Field(min_length=1, max_length=MAX_CLAIM_CHARS)
+    structured_value: object = None
+    target_domain: str | None = None
+    target_item_path: str | None = None
+    status: Literal["active", "superseded", "uncertain", "retracted"] = "active"
+    superseded_by: str | None = None
+    observed_at: str
+    sources: tuple[WikiSourceRef, ...]
+
+    @field_validator("claim_id")
+    @classmethod
+    def _check_claim_id(cls, v: str) -> str:
+        return validate_claim_id(v)
+
+
+class WikiTombstone(BaseModel):
+    """Immutable erasure record preventing resurrected stale claims or projections."""
+
+    model_config = ConfigDict(frozen=True)
+
+    tombstone_id: str
+    target_kind: Literal["blob", "page", "claim"]
+    target_id: str
+    reason: Literal["owner_forget", "superseded", "retracted", "source_deleted"]
+    erased_at: str
+    shredded_key_slots: int = 0
+
+    @field_validator("tombstone_id")
+    @classmethod
+    def _check_tombstone_id(cls, v: str) -> str:
+        if not _TOMBSTONE_ID_RE.fullmatch(v):
+            raise ValueError(f"Invalid tombstone_id {v!r}")
+        return v
+
+
+class WikiProjectionReceipt(BaseModel):
+    """Revision-bound projection state tracking eligibility across the PCHP Data Door."""
+
+    model_config = ConfigDict(frozen=True)
+
+    receipt_id: str
+    claim_id: str
+    page_id: str
+    page_revision: int
+    domain: str
+    item_path: str
+    state: Literal["materialized", "private_candidate", "conflicted", "stale"]
+    exposure_eligibility: bool
+    conflict_reason: str | None = None
+
+    @field_validator("receipt_id")
+    @classmethod
+    def _check_receipt_id(cls, v: str) -> str:
+        if not _PROJECTION_ID_RE.fullmatch(v):
+            raise ValueError(f"Invalid projection receipt_id {v!r}")
+        return v

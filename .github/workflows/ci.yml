@@ -1,0 +1,74 @@
+name: Core Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Conformance, Security & Docs Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and test runner
+        run: pip install -e ".[dev]"
+
+      - name: Verify Apache-2.0 SPDX headers, zero holdout leaks, and doc standards
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          root = Path(".")
+          errors = []
+
+          # 1. Every Python file must carry Apache-2.0 SPDX identifier
+          for py in sorted(root.rglob("*.py")):
+              if any(part.startswith(".") for part in py.parts):
+                  continue
+              head = py.read_text(encoding="utf-8").splitlines()[:3]
+              if not any("SPDX-License-Identifier: Apache-2.0" in line for line in head):
+                  errors.append(f"Missing Apache-2.0 SPDX header: {py}")
+
+          # 2. Zero organizer holdout or seal files tracked in Git
+          import subprocess
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          for rel in tracked:
+              if rel.endswith(".seal.json") or rel.startswith(".organizer_holdout/"):
+                  errors.append(f"Forbidden seal/holdout file tracked in Git: {rel}")
+
+          # 3. Maintained Markdown docs: zero em dashes (U+2014) or en dashes (U+2013)
+          for md in sorted(root.rglob("*.md")):
+              if any(part.startswith(".") for part in md.parts):
+                  continue
+              text = md.read_text(encoding="utf-8")
+              if "\u2014" in text or "\u2013" in text:
+                  errors.append(f"Forbidden em/en dash found in {md}")
+
+          if errors:
+              for e in errors:
+                  print("ERROR:", e, file=sys.stderr)
+              sys.exit(1)
+          print("All license, leak, and documentation hygiene checks passed.")
+          PY
+
+      - name: Run unit and security negative-control tests
+        run: pytest -v
+
+      - name: Run Layer-1 Conformance & CLI Inspector round-trip
+        run: |
+          hussh-memory conformance
+          hussh-memory demo --store-dir /tmp/hussh_ci_demo
+          hussh-memory inspect --store-dir /tmp/hussh_ci_demo

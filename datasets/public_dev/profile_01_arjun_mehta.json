@@ -1,0 +1,89 @@
+{
+  "schema": "hussh.public_dev_profile.v1",
+  "owner_id": "owner_arjun_mehta",
+  "description": "Synthetic participant development profile exercising unified Files + connector blobs, fact supersession, and channel-agnostic PCHP handshakes (including simulated inbound mail/counterparty threads).",
+  "blobs": [
+    {
+      "origin": "files",
+      "filename": "career/employment_history.csv",
+      "media_type": "text/csv",
+      "payload": "company,role,start_date,end_date\nVertex Robotics,Applied ML Engineer,2024-07-01,2026-10-31\n",
+      "topic_key": "current_employer",
+      "utterance_summary": "Employed at Vertex Robotics as Applied ML Engineer starting 2024-07-01.",
+      "structured_value": "Vertex Robotics",
+      "target_domain": "career",
+      "target_item_path": "employment.current_employer",
+      "observed_at": "2026-08-01T09:00:00+00:00"
+    },
+    {
+      "origin": "connector:mail_inbox",
+      "filename": "threads/nova_labs_signed_offer.txt",
+      "media_type": "text/plain",
+      "payload": "From: people@novalabs.example\nSubject: Welcome to Nova Labs\n\nConfirmed: Arjun Mehta starts at Nova Labs as Staff Personal Intelligence Engineer on 2026-11-15 in Bengaluru.",
+      "topic_key": "current_employer",
+      "utterance_summary": "Current employer updated to Nova Labs starting 2026-11-15.",
+      "structured_value": "Nova Labs",
+      "target_domain": "career",
+      "target_item_path": "employment.current_employer",
+      "observed_at": "2026-11-15T09:30:00+00:00"
+    },
+    {
+      "origin": "files",
+      "filename": "notes/nova_start_date.md",
+      "media_type": "text/markdown",
+      "payload": "# Career Update\n\nOfficial start date at Nova Labs: `2026-11-15`.\n",
+      "topic_key": "employment_start_date",
+      "utterance_summary": "Start date at Nova Labs is 2026-11-15.",
+      "structured_value": "2026-11-15",
+      "target_domain": "career",
+      "target_item_path": "employment.start_date",
+      "observed_at": "2026-11-15T09:35:00+00:00"
+    },
+    {
+      "origin": "files",
+      "filename": "preferences/travel_and_diet.json",
+      "media_type": "application/json",
+      "payload": "{\"seat\": \"aisle\", \"dietary\": \"vegetarian, no peanuts\"}",
+      "topic_key": "dietary_restrictions",
+      "utterance_summary": "Vegetarian, no peanuts.",
+      "structured_value": "vegetarian, no peanuts",
+      "target_domain": "prefs",
+      "target_item_path": "dietary.restrictions",
+      "observed_at": "2026-11-18T12:00:00+00:00"
+    }
+  ],
+  "pchp_handshakes": [
+    {
+      "requester_id": "counterparty.lease-screening.example",
+      "purpose": "Apartment lease verification turn 1: current employer and relocation budget",
+      "approved_scopes": [
+        "story.career.current_employer",
+        "story.career.start_date",
+        "wants.housing.relocation_budget"
+      ],
+      "requested_scopes": [
+        "story.career.current_employer",
+        "wants.housing.relocation_budget"
+      ],
+      "question": "Please confirm your current employer and target relocation budget.",
+      "thread_id": "thread_lease_001",
+      "idempotency_key": "lease_msg_01",
+      "revoke_after": false
+    },
+    {
+      "requester_id": "counterparty.lease-screening.example",
+      "purpose": "Apartment lease verification turn 2 follow-up: employment start date",
+      "approved_scopes": [
+        "story.career.current_employer",
+        "story.career.start_date"
+      ],
+      "requested_scopes": [
+        "story.career.start_date"
+      ],
+      "question": "Follow-up on the same thread: what is your start date at Nova Labs?",
+      "thread_id": "thread_lease_001",
+      "idempotency_key": "lease_msg_02",
+      "revoke_after": true
+    }
+  ]
+}

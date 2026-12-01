@@ -1,0 +1,214 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Unified Encrypted Blob Object Store covering Files, outer Connector blobs, and Personal Wiki pages."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+from datetime import datetime, timezone
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from ..custody import CustodyRefused, OwnerKeyCustody
+from .cas import ABSENT, CasObjectStore
+from .contracts import (
+    MemoryRefused,
+    WikiTombstone,
+    mint_prefixed_id,
+    validate_blob_id,
+    validate_origin,
+)
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+class BlobDescriptor(BaseModel):
+    """Metadata envelope for any stored blob object (never holds unencrypted body on disk)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    blob_id: str
+    origin: str  # 'files' | 'wiki' | 'connector:<source>'
+    filename: str
+    media_type: str
+    sha256: str
+    byte_length: int
+    observed_at: str
+    tags: tuple[str, ...] = ()
+
+
+class BlobView(BaseModel):
+    """Decrypted owner-only view of a blob object including parsed structured rows when applicable."""
+
+    model_config = ConfigDict(frozen=True)
+
+    descriptor: BlobDescriptor
+    text: str
+    structured_rows: tuple[dict[str, Any], ...] = ()
+
+
+def extract_blob_text_and_rows(raw_bytes: bytes, media_type: str, filename: str) -> tuple[str, list[dict[str, Any]]]:
+    """Uniformly parse Markdown, plain text, CSV, JSON, or optional PDF/DOCX bytes into text + rows."""
+    lower_name = filename.lower()
+    mtype = media_type.lower().strip()
+
+    if mtype == "text/csv" or lower_name.endswith(".csv"):
+        decoded = raw_bytes.decode("utf-8")
+        reader = csv.DictReader(io.StringIO(decoded))
+        rows = [{str(k).strip(): (v.strip() if isinstance(v, str) else v) for k, v in r.items() if k} for r in reader]
+        lines = [", ".join(f"{k}={v}" for k, v in row.items()) for row in rows]
+        return "\n".join(lines) if lines else decoded, rows
+
+    if mtype == "application/json" or lower_name.endswith(".json"):
+        decoded = raw_bytes.decode("utf-8")
+        parsed = json.loads(decoded)
+        if isinstance(parsed, list) and all(isinstance(x, dict) for x in parsed):
+            return json.dumps(parsed, sort_keys=True), list(parsed)
+        if isinstance(parsed, dict):
+            return json.dumps(parsed, sort_keys=True), [parsed]
+        return decoded, []
+
+    if mtype == "application/pdf" or lower_name.endswith(".pdf"):
+        try:
+            from pypdf import PdfReader  # type: ignore[import-not-found]
+
+            reader = PdfReader(io.BytesIO(raw_bytes))
+            text = "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+            return text, []
+        except ImportError:
+            # Fallback if synthetic test PDF is UTF-8 text prefixed or pypdf extra is not installed
+            return raw_bytes.decode("utf-8", errors="replace"), []
+
+    return raw_bytes.decode("utf-8"), []
+
+
+class EncryptedBlobStore:
+    """Unified blob layer where Files uploads, outer connector items, and Wiki pages share one port."""
+
+    def __init__(self, *, custody: OwnerKeyCustody, store: CasObjectStore) -> None:
+        self.custody = custody
+        self.store = store
+        self._tombstones: dict[str, WikiTombstone] = {}
+
+    def _blob_path(self, blob_id: str) -> str:
+        return f"blobs/{blob_id}.hce"
+
+    def put_blob(
+        self,
+        *,
+        origin: str,
+        filename: str,
+        payload: bytes | str,
+        media_type: str = "text/plain",
+        observed_at: str | None = None,
+        tags: tuple[str, ...] = (),
+        blob_id_override: str | None = None,
+    ) -> BlobDescriptor:
+        """Encrypt and persist a blob object. Identical `(origin, filename, sha256)` is idempotent."""
+        validate_origin(origin)
+        raw = payload.encode("utf-8") if isinstance(payload, str) else bytes(payload)
+        digest = hashlib.sha256(raw).hexdigest()
+        blob_id = (
+            validate_blob_id(blob_id_override)
+            if blob_id_override is not None
+            else mint_prefixed_id("blb", f"{origin}:{filename}:{digest}".encode("utf-8"))
+        )
+        if blob_id in self._tombstones:
+            raise MemoryRefused("BLOB_TOMBSTONED", f"Blob {blob_id} was forgotten and cannot be resurrected")
+
+        descriptor = BlobDescriptor(
+            blob_id=blob_id,
+            origin=origin,
+            filename=filename,
+            media_type=media_type,
+            sha256=digest,
+            byte_length=len(raw),
+            observed_at=observed_at or _utc_now_iso(),
+            tags=tags,
+        )
+        envelope = json.dumps(
+            {
+                "descriptor": descriptor.model_dump(mode="json"),
+                "payload_hex": raw.hex(),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+
+        path = self._blob_path(blob_id)
+        _, existing_ver = self.store.get_with_generation(path)
+        sealed = self.custody.seal(
+            namespace="blobs",
+            item_id=blob_id,
+            object_path=path,
+            plaintext=envelope,
+        )
+        expected = ABSENT if existing_ver.is_absent else existing_ver
+        committed = self.store.put_if_generation(path, sealed, expected)
+        if committed is None:
+            raise MemoryRefused("BLOB_CAS_CONFLICT", f"Concurrent modification on {blob_id}")
+        return descriptor
+
+    def get_blob(self, blob_id: str) -> BlobView:
+        """Decrypt and parse a blob for authorized owner recall."""
+        validate_blob_id(blob_id)
+        if blob_id in self._tombstones:
+            raise MemoryRefused("BLOB_TOMBSTONED", blob_id)
+        path = self._blob_path(blob_id)
+        sealed, ver = self.store.get_with_generation(path)
+        if sealed is None or ver.is_absent:
+            raise MemoryRefused("BLOB_NOT_FOUND", blob_id)
+        try:
+            opened = self.custody.open(
+                namespace="blobs",
+                item_id=blob_id,
+                object_path=path,
+                blob=sealed,
+            )
+        except CustodyRefused as exc:
+            raise MemoryRefused(exc.code, str(exc)) from exc
+
+        unpacked = json.loads(opened.decode("utf-8"))
+        descriptor = BlobDescriptor.model_validate(unpacked["descriptor"])
+        raw = bytes.fromhex(unpacked["payload_hex"])
+        text, rows = extract_blob_text_and_rows(raw, descriptor.media_type, descriptor.filename)
+        return BlobView(descriptor=descriptor, text=text, structured_rows=tuple(rows))
+
+    def list_blobs(self, *, origin_prefix: str = "") -> list[BlobDescriptor]:
+        descriptors: list[BlobDescriptor] = []
+        for key in self.store.list_keys("blobs/"):
+            blob_id = key.removeprefix("blobs/").removesuffix(".hce")
+            if blob_id in self._tombstones:
+                continue
+            try:
+                view = self.get_blob(blob_id)
+            except MemoryRefused:
+                continue
+            if not origin_prefix or view.descriptor.origin.startswith(origin_prefix):
+                descriptors.append(view.descriptor)
+        return sorted(descriptors, key=lambda d: (d.observed_at, d.blob_id))
+
+    def forget_blob(self, blob_id: str, *, erased_at: str | None = None) -> WikiTombstone:
+        """Cryptographically shred the blob's DEK, delete ciphertext, and record a permanent tombstone."""
+        validate_blob_id(blob_id)
+        shredded = self.custody.destroy_item_key(blob_id)
+        self.store.delete(self._blob_path(blob_id))
+        ts = erased_at or _utc_now_iso()
+        tombstone = WikiTombstone(
+            tombstone_id=mint_prefixed_id("wtb", f"blob:{blob_id}:{ts}".encode("utf-8")),
+            target_kind="blob",
+            target_id=blob_id,
+            reason="owner_forget",
+            erased_at=ts,
+            shredded_key_slots=shredded,
+        )
+        self._tombstones[blob_id] = tombstone
+        return tombstone
+
+    def tombstones(self) -> list[WikiTombstone]:
+        return list(self._tombstones.values())
