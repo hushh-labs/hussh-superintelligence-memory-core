@@ -31,6 +31,12 @@ from ..runtime import (
 )
 
 
+TRACK_A_HARD_PEAK_RSS_GB = 3.5
+TRACK_A_HARD_PEAK_RSS_MB = TRACK_A_HARD_PEAK_RSS_GB * 1024.0
+TRACK_A_EFFICIENCY_TARGET_GB = 3.0
+TRACK_A_EFFICIENCY_TARGET_MB = TRACK_A_EFFICIENCY_TARGET_GB * 1024.0
+
+
 def current_peak_rss_mb() -> float:
     """Return peak resident set size in MiB (`ru_maxrss` is bytes on macOS, KiB on Linux)."""
     raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -364,6 +370,7 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
     checks["non_externalizable_domain_guard"] = internal_blocked
 
     all_passed = all(checks.values()) and semantic_clean
+    peak_rss_mb = current_peak_rss_mb()
     return {
         "all_conformance_checks_passed": all_passed,
         "checks": checks,
@@ -374,7 +381,16 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
             "t_model_p50_ms": round(statistics.median(t_model_samples), 3),
             "t_commit_p50_ms": round(statistics.median(t_commit_samples), 3),
             "total_tokens": total_tokens,
-            "peak_rss_mb": current_peak_rss_mb(),
+            "peak_rss_mb": peak_rss_mb,
+            "track_a_memory_budget": {
+                "hard_ceiling_gb": TRACK_A_HARD_PEAK_RSS_GB,
+                "hard_ceiling_mb": TRACK_A_HARD_PEAK_RSS_MB,
+                "efficiency_target_gb": TRACK_A_EFFICIENCY_TARGET_GB,
+                "efficiency_target_mb": TRACK_A_EFFICIENCY_TARGET_MB,
+                "python_core_peak_rss_mb": peak_rss_mb,
+                "within_efficiency_target": peak_rss_mb <= TRACK_A_EFFICIENCY_TARGET_MB,
+                "within_hard_ceiling": peak_rss_mb <= TRACK_A_HARD_PEAK_RSS_MB,
+            },
             "note": "T_model and T_commit are intentionally kept separate and never summed.",
         },
     }

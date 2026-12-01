@@ -1,15 +1,26 @@
 # Public Development Datasets
 
-[Repository root](../../README.md) · [Documentation hub](../../docs/README.md)
+[Repository Root](../../README.md) · [Documentation Hub](../../docs/README.md)
 
-Synthetic fictional profiles supplied for local development, conformance testing, and Track A / Track B benchmarking. No real personal records or credentials appear anywhere in this directory.
+Synthetic fictional profiles supplied for local development, end-to-end demos, conformance testing, and Track A / Track B benchmarking. Zero real personal records or live credentials exist anywhere in this directory.
 
-## Included fixtures
+## Included Fixtures
 
-- `profile_01_arjun_mehta.json`: Exercises unified `files` and `connector:*` blob ingestion (CSV employment table, connector thread text, Markdown note, JSON preferences), employer fact supersession (`Vertex Robotics` superseded by `Nova Labs`), missing-field honesty (`wants.housing.relocation_budget`), multi-turn PCHP counterparty handshakes, and post-completion grant revocation.
+| Fixture File | Profile Scenario | Capabilities Exercised |
+| :--- | :--- | :--- |
+| [`profile_01_arjun_mehta.json`](profile_01_arjun_mehta.json) | Fictional software engineer changing employers and handling external verification requests | Unified `files` + `connector:*` blob ingestion (CSV table, connector thread text, Markdown note, JSON preferences), global employer supersession (`Vertex Robotics` -> `Nova Labs`), missing-field honesty (`wants.housing.relocation_budget`), multi-turn PCHP counterparty handshakes, and post-completion grant revocation |
 
-## For coding agents
+## Running the Fixture
 
-- Keep all inbound external streams (`connector:mail_inbox`, attachments, spreadsheets, notes) modeled uniformly as blob objects (`files` or `connector:<source>`).
-- Keep all outbound counterparty disclosures gated through `PchpDataDoor` (`CRT`, `HFG:` capability handle, `SealedEnvelope`, and `HashChainedTransparencyLog`).
-- Never commit organizer holdout profiles or `.seal.json` files into `datasets/`.
+```bash
+# Deterministic CI plumbing check
+hussh-memory demo --store-dir .local_store/demo_arjun --fixture datasets/public_dev/profile_01_arjun_mehta.json
+hussh-memory inspect --store-dir .local_store/demo_arjun
+
+# Live resident local model (unhinted Track B Sealed Puppy Relay)
+hussh-memory demo --store-dir .local_store/live_arjun --fixture datasets/public_dev/profile_01_arjun_mehta.json --lmstudio-model google/gemma-4-12b --track b --unhinted
+hussh-memory inspect --store-dir .local_store/live_arjun
+```
+
+> [!NOTE]
+> **Blind Holdout Separation:** All organizer blind evaluation profiles and planted control seals remain strictly outside this repository and are verified exclusively against the pre-registered SHA-256 commitment published in [Evaluation Harness & Tracks](../../docs/harness-and-tracks.md#pre-registered-blind-holdout-commitment).

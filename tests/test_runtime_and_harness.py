@@ -38,6 +38,11 @@ def test_layer1_conformance_and_cli_roundtrip(tmp_path: Path) -> None:
     assert report["all_conformance_checks_passed"] is True
     assert all(report["checks"].values())
     assert report["telemetry"]["leaderboard_eligible"] is False
+    mem_budget = report["telemetry"]["track_a_memory_budget"]
+    assert mem_budget["hard_ceiling_gb"] == 3.5
+    assert mem_budget["efficiency_target_gb"] == 3.0
+    assert mem_budget["within_efficiency_target"] is True
+    assert mem_budget["within_hard_ceiling"] is True
 
     store_dir = tmp_path / "encrypted_demo"
     fixture = Path(__file__).resolve().parents[1] / "datasets" / "public_dev" / "profile_01_arjun_mehta.json"
