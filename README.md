@@ -9,11 +9,10 @@
 <p align="center">
   <a href="https://www.hussh.si/"><strong>hussh.si</strong></a> &nbsp;/&nbsp;
   <a href="docs/README.md">Docs</a> &nbsp;/&nbsp;
-  <a href="docs/memory-agents.md">Memory Agents</a> &nbsp;/&nbsp;
+  <a href="docs/memory-agents.md">Agents</a> &nbsp;/&nbsp;
   <a href="docs/memory-and-blobs.md">Blobs &amp; PKM</a> &nbsp;/&nbsp;
-  <a href="docs/pchp-and-puppy-relay.md">PCHP &amp; Relay</a> &nbsp;/&nbsp;
-  <a href="docs/harness-and-tracks.md">Harness</a> &nbsp;/&nbsp;
-  <a href="LICENSE">Apache-2.0</a>
+  <a href="docs/pchp-and-puppy-relay.md">PCHP</a> &nbsp;/&nbsp;
+  <a href="docs/harness-and-tracks.md">Harness</a>
 </p>
 
 > [!IMPORTANT]
@@ -27,56 +26,30 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/memory-architecture-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/memory-architecture-light.png" />
-    <img alt="hussh Memory Core three-plane operating memory architecture" src="docs/assets/brand/memory-architecture-light.png" width="100%" />
+    <img alt="hussh Memory Core three-plane trust architecture" src="docs/assets/brand/memory-architecture-light.png" width="100%" />
   </picture>
 </p>
+
+<details>
+<summary><strong>Interactive trust-boundary diagram (Mermaid)</strong></summary>
 
 ```mermaid
 flowchart TB
   accTitle: hussh Superintelligence Memory Core trust boundaries and operating memory pipeline
   accDescr: Inbound owner files and connectors enter a unified encrypted blob store, pass through six operating memory agents and a Wiki Maintenance Runner into encrypted Wiki and NoSQL PKM storage, and cross external boundaries only through the fail-closed PCHP Information Door over Track A on-phone models or the Track B Sealed Puppy Relay.
 
-  subgraph Inbound["1. Inbound Signals"]
-    Files["Owner Files<br/>CSV · PDF · Notes · JSON"]
-    Connectors["Outer Connectors<br/>Threads · Feeds · Attachments"]
-  end
+  Signals["1. Inbound Signals<br/>Owner Files · Outer Connectors"]
+  Agents["2. Six Operating Memory Agents (Kernel v3)<br/>4-Stage PKM Pipeline · Chat Memory & STM · Wiki Maintenance"]
+  Custody["3. Owner Encrypted Core (HCE1 · Zero Cloud)<br/>Unified Blobs · Personal Wiki · Local-Only Sensitive PKM"]
+  Door["4. Fail-Closed PCHP Information Door<br/>CRT · HFG: Handle · Hash-Chained Ledger"]
+  Tracks["5. Local Inference Tracks<br/>Track A On-Phone (<= 3.5 GB) · Track B X25519 Puppy Relay"]
+  Peer["6. External Counterparty<br/>Scoped Handshake -> Cited Reply + Missing-Field Honesty"]
 
-  subgraph Agents["2. Six Operating Memory Agents (Kernel v3)"]
-    Pipeline["4-Stage PKM Pipeline<br/>Segment -> Intent -> Merge -> Structure"]
-    Rolling["Chat Memory & STM<br/>memory.md · 12k Rolling Context"]
-    Maint["Wiki Maintenance Runner<br/>Dedup · hot.md Lint · 5-Outcome Forget"]
-  end
-
-  subgraph Custody["3. Owner Encrypted Core (HCE1 · Zero Cloud)"]
-    Blobs["Unified Blob Store<br/>files · connector:* · wiki"]
-    Wiki["Personal Wiki<br/>Supersession · Tombstones · hot.md"]
-    PKM["Nested NoSQL PKM<br/>CAS · Local-Only Sensitive Trees"]
-    InfoDoor["PCHP Information Door<br/>CRT · HFG: Handle · Hash Ledger"]
-  end
-
-  subgraph Tracks["4. Local Inference & Counterparty"]
-    TrackA["Track A: On-Phone<br/><= 3.5 GB Cap · <= 3.0 GB Target"]
-    TrackB["Track B: Puppy Relay<br/>X25519 Phone -> Local LM Studio"]
-    Counterparty["External Counterparty<br/>Scoped Handshake & Cited Reply"]
-  end
-
-  Files --> Blobs
-  Connectors --> Blobs
-  Blobs --> Pipeline
-  Pipeline --> Wiki
-  Pipeline --> PKM
-  Rolling --> Blobs
-  Maint --> Wiki
-  Maint --> PKM
-  Wiki --> Blobs
-  Counterparty -->|"1. Handshake Knock"| InfoDoor
-  PKM -->|"2. Scoped Read"| InfoDoor
-  Wiki --> InfoDoor
-  InfoDoor --> TrackA
-  InfoDoor --> TrackB
-  TrackA -->|"3. Cited Reply"| Counterparty
-  TrackB -->|"3. Cited Reply"| Counterparty
+  Signals --> Agents --> Custody --> Door --> Tracks --> Peer
+  Peer -.->|"Consent Knock"| Door
 ```
+
+</details>
 
 ## Five Core Pillars
 
@@ -84,8 +57,8 @@ flowchart TB
 | :--- | :--- | :--- |
 | **[Operating Memory Agents](docs/memory-agents.md)** | `Live` | Six production agents (`Segmentation`, `Intent`, `Merge`, `PKM Structure`, `Chat Memory`, `STM`) over Kernel v3 + `WikiMaintenanceRunner`; restricted facts stay local-only (`exposure_eligibility = False`) and ephemeral/secret inputs fail closed. |
 | **[Memory & Unified Blobs](docs/memory-and-blobs.md)** | `Live` | Content-addressed `HCE1` AES-256-GCM blobs (`files`, `connector:*`, `wiki`), Personal Wiki Autowriter with global `topic_key` supersession, nested NoSQL PKM CAS revisions, and O(1) key-shredding `forget`. |
-| **[PCHP Information Door & Puppy Relay](docs/pchp-and-puppy-relay.md)** | `Live` | Consent Receipt Tokens (`CRT`), one-time `HFG:` handles, Sealed Envelopes, hash-chained Transparency Log, pairwise pseudonyms, fail-closed Tier 4 unknown scopes, and Track B `X25519` Puppy Relay. |
-| **Loopback Runtime (`LM Studio`)** | `Live` | Strict loopback-only `LocalModelPort` (`127.0.0.1` / `localhost`) with strict JSON Schema decoding, optional Google ADK `BaseLlm` bridge, and split `T_model` vs. `T_commit` telemetry. |
+| **[PCHP & Puppy Relay](docs/pchp-and-puppy-relay.md)** | `Live` | Consent Receipt Tokens (`CRT`), one-time `HFG:` handles, Sealed Envelopes, hash-chained Transparency Log, pairwise pseudonyms, fail-closed Tier 4 unknown scopes, and Track B `X25519` Puppy Relay. |
+| **Loopback Runtime** | `Live` | Strict loopback-only `LocalModelPort` (`127.0.0.1` / `localhost` for LM Studio) with strict JSON Schema decoding, optional Google ADK `BaseLlm` bridge, and split `T_model` vs. `T_commit` telemetry. |
 | **[Two-Layer Evaluation Harness](docs/harness-and-tracks.md)** | `Live` | Layer-1 **16-gate** conformance & Peak RSS profiler plus Layer-2 **Blind Review-Queue Judge** with unmarked planted controls that automatically `VOID` rubber-stamped or hallucinated runs. |
 
 ## Quickstart in Three Commands
@@ -96,12 +69,13 @@ Requires **Python 3.11+**. Core runtime dependencies stay strictly minimal (`cry
 # 1. Install the core package and test runner
 pip install -e ".[dev]"
 
-# 2. Verify all 16 cryptographic, operating-agent, PCHP, Puppy Relay, and loopback gates
+# 2. Verify all 16 cryptographic, agent, PCHP, and loopback gates
 hussh-memory conformance
 
-# 3. Benchmark all 6 operating memory agents and inspect an encrypted store
+# 3. Benchmark all 6 memory agents and inspect an encrypted store
 hussh-memory agents-bench
-hussh-memory demo --store-dir .local_store/demo_arjun && hussh-memory inspect --store-dir .local_store/demo_arjun
+hussh-memory demo --store-dir .local_store/demo_arjun
+hussh-memory inspect --store-dir .local_store/demo_arjun
 ```
 
 ### Run Live Against a Local Open-Weight Model (LM Studio)
@@ -111,7 +85,8 @@ Start **LM Studio** locally (`http://127.0.0.1:1234/v1`) with any resident open-
 ```bash
 hussh-memory conformance --lmstudio-model google/gemma-4-12b
 hussh-memory agents-bench --lmstudio-model google/gemma-4-12b
-hussh-memory demo --store-dir .local_store/live_demo --lmstudio-model google/gemma-4-12b --track b --unhinted
+hussh-memory demo --store-dir .local_store/live_demo \
+  --lmstudio-model google/gemma-4-12b --track b --unhinted
 hussh-memory inspect --store-dir .local_store/live_demo
 ```
 
