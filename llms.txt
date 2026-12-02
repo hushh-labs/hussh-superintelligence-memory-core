@@ -1,6 +1,6 @@
 # hussh Superintelligence Memory Core
 
-> Zero-bloat Apache-2.0 Python core for On-Device Personal Superintelligence: 6 operating memory agents over shared PKM Memory Kernel v3, unified encrypted Blob Objects, Personal Wiki Autowriter and Maintenance Runner, schema-flexible NoSQL PKM Document Store, channel-agnostic PCHP Information Door (`CRT`, `HFG:` Information Access Token, Sealed Envelope, Hash-Chained Transparency Log), Track B Sealed Puppy Relay (`X25519 + AES-256-GCM`), loopback-only LM Studio runtime port, Track A smartphone memory budget (`<= 3.5 GB` hard ceiling, `<= 3.0 GB` efficiency target), and two-layer 16-gate conformance + blind evaluation harness.
+> Standalone Apache-2.0 Python core for On-Device Personal Superintelligence: 6 operating memory agents over shared PKM Memory Kernel v3, unified encrypted Blob Objects, Personal Wiki Autowriter and Maintenance Runner, schema-flexible NoSQL PKM Document Store, channel-agnostic PCHP Information Door (`CRT`, `HFG:` Information Access Token, Sealed Envelope, Hash-Chained Transparency Log), Track B Sealed Puppy Relay (`X25519 + AES-256-GCM`), loopback-only LM Studio runtime port, Track A smartphone memory budget (`<= 3.5 GB` hard ceiling, `<= 3.0 GB` efficiency target), and two-layer 16-gate conformance + blind evaluation harness.
 
 ## Ecosystem Surfaces
 

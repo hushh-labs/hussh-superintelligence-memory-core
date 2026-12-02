@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hussh-memory-core"
 version = "0.1.0"
-description = "Zero-bloat on-device personal superintelligence memory core, PCHP Data Door, Sealed Puppy Relay, and blind evaluation harness."
+description = "Standalone on-device personal superintelligence memory core: 6 operating memory agents, encrypted blobs and PKM, PCHP Information Door, Sealed Puppy Relay, and 16-gate blind evaluation harness."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"

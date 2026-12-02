@@ -19,9 +19,9 @@
 </p>
 
 > [!IMPORTANT]
-> **Possessing memory is never permission to share it.** Every Personal Information Agent context rests on one foundation: turning messy personal files and live streams into accurate, encrypted, sensitivity-segregated memory on the owner's own hardware. Solving our **six operating memory agents**, cryptographic erasure, and fail-closed **PCHP** consent handshakes with compact local models is the first step for personal superintelligence.
+> **Possessing memory is never permission to share it.** Every Personal Information Agent context rests on one foundation: turning unstructured personal files and live streams into accurate, encrypted, sensitivity-segregated memory on the owner's own hardware. Solving our **six operating memory agents**, cryptographic erasure, and fail-closed **PCHP** consent handshakes with compact local models is the first step for personal superintelligence.
 
-**hussh Superintelligence Memory Core** is the zero-bloat (`Apache-2.0`) Python reference core and evaluation harness for **On-Device Personal Superintelligence**. It replicates the exact operating memory agents, encrypted blob and PKM custody, **PCHP Information Door**, Track B **Sealed Puppy Relay**, and **Two-Layer Blind Evaluation Harness** used in **hussh One** so local-model breakthroughs drop straight back into production without ground-up rewrites.
+**hussh Superintelligence Memory Core** is the standalone (`Apache-2.0`) Python reference core and evaluation harness for **On-Device Personal Superintelligence**. It replicates the exact operating memory agents, encrypted blob and PKM custody, **PCHP Information Door**, Track B **Sealed Puppy Relay**, and **Two-Layer Blind Evaluation Harness** used in **hussh One** so local-model breakthroughs integrate directly back into production.
 
 ## Visual Map
 
@@ -129,7 +129,7 @@ Modern AI-native smartphones (8 GB to 12 GB iOS devices with the standard `incre
 
 ## Ecosystem and Related Surfaces
 
-This repository is the standalone, zero-bloat local memory and benchmarking core inside the broader **hussh** ecosystem:
+This repository is the standalone local memory and evaluation core inside the broader **hussh** ecosystem:
 
 | Surface | Role | Relationship to Memory Core |
 | :--- | :--- | :--- |

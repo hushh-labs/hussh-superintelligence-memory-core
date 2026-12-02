@@ -30,6 +30,7 @@ FORBIDDEN_DATA_PROSE_RE = re.compile(
 
 # Standalone capitalized/misspelled brand prose (outside immutable URLs, code spans, or legal/repo identifiers)
 STRAY_BRAND_RE = re.compile(r"\b(?:Hushh|Hussh|HUSSH)\b")
+FORBIDDEN_SLANG_RE = re.compile(r"\b(?:zero[- ]bloat|no[- ]bloat|chat\s+toy|ai\s+slop)\b", re.IGNORECASE)
 LEGACY_AI_BRAND_URL_RE = re.compile(r"https?://(?:www\.|one\.|wiki\.|api\.|mcp\.)?hushh\.ai\b", re.IGNORECASE)
 LEGACY_HUSH_AI_URL_RE = re.compile(r"https?://(?:www\.|one\.|wiki\.|api\.|mcp\.)?hussh\.ai\b", re.IGNORECASE)
 
@@ -99,6 +100,11 @@ def self_test() -> list[str]:
         has_bad_url = bool(LEGACY_AI_BRAND_URL_RE.search(sample) or LEGACY_HUSH_AI_URL_RE.search(sample))
         if has_bad_brand or has_bad_url:
             problems.append(f"self-test wrongly flagged valid brand line: {sample!r}")
+
+    if not FORBIDDEN_SLANG_RE.search("This is a zero-bloat Python reference core."):
+        problems.append("self-test failed to flag defensive zero-bloat slang")
+    if FORBIDDEN_SLANG_RE.search("This is a standalone Python reference core."):
+        problems.append("self-test wrongly flagged clean standalone prose")
 
     return problems
 
@@ -178,6 +184,13 @@ def main() -> int:
             if m_data:
                 failures.append(
                     f'{rel}:{idx}: use "information" instead of "{m_data.group(0)}" in prose -> {cleaned.strip()!r}'
+                )
+
+            # Editorial voice check (block defensive internal slang in docs)
+            m_slang = FORBIDDEN_SLANG_RE.search(cleaned)
+            if m_slang:
+                failures.append(
+                    f'{rel}:{idx}: avoid internal/defensive phrasing "{m_slang.group(0)}" in docs -> {cleaned.strip()!r}'
                 )
 
     if failures:

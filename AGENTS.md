@@ -9,9 +9,9 @@ Build around that Personal Information Agent identity: owner loyalty, explicit c
 
 ## 1. Mission and Bacterial Software Posture
 
-This repository is the zero-bloat (`Apache-2.0`) reference foundation for **On-Device Personal Superintelligence** focused strictly on the **6 Operating Memory Agents**, **Encrypted Memory Core**, **PCHP Information Door**, **Sealed Puppy Relay**, and **Two-Layer 16-Gate Evaluation Harness**. It complements our flagship Personal Information Agent monorepo at [hushh-labs/hushh-research](https://github.com/hushh-labs/hushh-research) (`hussh One`), [hussh.si](https://www.hussh.si), and [wiki.hussh.si](https://wiki.hussh.si).
+This repository is the focused, self-contained (`Apache-2.0`) reference foundation for **On-Device Personal Superintelligence** centered strictly on the **6 Operating Memory Agents**, **Encrypted Memory Core**, **PCHP Information Door**, **Sealed Puppy Relay**, and **Two-Layer 16-Gate Evaluation Harness**. It complements our flagship Personal Information Agent monorepo at [hushh-labs/hushh-research](https://github.com/hushh-labs/hushh-research) (`hussh One`), [hussh.si](https://www.hussh.si), and [wiki.hussh.si](https://wiki.hussh.si).
 
-Never introduce generic "assistant" or "chat toy" framing, web UI scaffolding, HTTP server frameworks, cloud databases, external vector-DB daemons, cloud KMS/OAuth SDKs, monorepo web/voice/cloud subagents, or vendor-specific agent directories (`.claude`, `.codex`, `.qwen`).
+Never introduce generic chatbot or assistant framing, web UI scaffolding, HTTP server frameworks, cloud databases, external vector-DB daemons, cloud KMS/OAuth SDKs, monorepo web/voice/cloud subagents, or vendor-specific agent directories (`.claude`, `.codex`, `.qwen`).
 
 ## 2. Frozen Trust Boundaries vs. Open Innovation Zone
 
