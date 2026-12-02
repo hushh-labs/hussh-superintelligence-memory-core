@@ -23,14 +23,14 @@ Encrypted storage alone does not make a personal agent intelligent. Keeping pers
 
 All 6 manifests live in `src/hussh_memory_core/agents/manifests/` and execute over strict `json_schema` decoding behind `LocalModelPort`:
 
-| Stage | Agent ID & Manifest | Single Focused Responsibility | Key Typed Output Contract |
-| :--- | :--- | :--- | :--- |
-| **01** | `agent_memory_segmentation` (`memory_segmentation.yaml`) | Splits raw owner text or documents into exact verbatim candidate claims (up to 8 per batch), accounts for `duplicate` and `disclaimer` lines, and omits raw secrets | `segments[{source_text, context_quotes}]`, `not_memory[{quote, reason}]`, `has_more_candidates` |
-| **02** | `agent_memory_intent` (`memory_intent.yaml`) | Separates `durable` personal memory from `ephemeral` live commands or `ambiguous` fragments; classifies `intent_class` and `mutation_intent` (`create`, `extend`, `correct`, `delete`, `no_op`) | `save_class`, `intent_class`, `mutation_intent`, `candidate_domain_choices`, `requires_confirmation` |
-| **03** | `agent_memory_merge` (`memory_merge.yaml`) | Reconciles each durable claim against `existing_entities` by subject (never wording alone) to decide `create_entity`, `extend_entity`, `correct_entity`, `delete_entity`, or `no_op` | `merge_mode`, `target_domain`, `target_entity_id`, `target_entity_path`, `match_reason` |
-| **04** | `agent_pkm_structure` (`pkm_structure.yaml`) | Projects the reconciled claim into nested NoSQL PKM JSON, explicitly tags **`sensitivity_labels`** (`restricted` / `confidential` / `standard`), lists **`externalizable_paths`**, builds a privacy-safe `summary_projection`, and respects reserved specialist branches | `candidate_payload`, `structure_decision`, `sensitivity_labels`, `externalizable_paths`, `write_mode`, `reserved_offer` |
-| **05** | `agent_chat_memory_manager` (`chat_memory_manager.yaml`) | Maintains a consolidated rolling owner `memory.md` (`one.memory.md.v1`) from incremental chat messages, honoring explicit `forget` requests, ignoring unverified assistant claims, and rejecting secrets | `markdown` (complete bounded replacement document) |
-| **06** | `agent_chat_stm` (`chat_stm.yaml`) | Rewrites the bounded rolling short-term conversation summary (`<= 12,000` characters) while defending against prompt injection and echoing the exact supplied `cutoff` token | `summary` (`<= 12,000` chars), `cutoff` (exact verbatim match) |
+| Stage | Agent & Manifest | Responsibility & Output Contract |
+| :--- | :--- | :--- |
+| **01** | `agent_memory_segmentation` (`memory_segmentation.yaml`) | Splits raw owner text into exact verbatim claims (up to 8 per batch), flags duplicates/disclaimers, and drops raw secrets (`segments`, `not_memory`, `has_more_candidates`). |
+| **02** | `agent_memory_intent` (`memory_intent.yaml`) | Separates `durable` memory from `ephemeral` commands or `ambiguous` fragments (`save_class`, `intent_class`, `mutation_intent`, `requires_confirmation`). |
+| **03** | `agent_memory_merge` (`memory_merge.yaml`) | Reconciles each claim against `existing_entities` by subject to decide `create`, `extend`, `correct`, `delete`, or `no_op` (`merge_mode`, `target_domain`, `target_entity_path`). |
+| **04** | `agent_pkm_structure` (`pkm_structure.yaml`) | Projects claims into nested PKM JSON, tags **`sensitivity_labels`** (`restricted` / `confidential` / `standard`), lists **`externalizable_paths`**, and guards specialist branches. |
+| **05** | `agent_chat_memory_manager` (`chat_memory_manager.yaml`) | Maintains rolling owner `memory.md` (`one.memory.md.v1`), honoring `forget` requests, ignoring unverified assistant claims, and rejecting secrets (`markdown`). |
+| **06** | `agent_chat_stm` (`chat_stm.yaml`) | Rewrites the bounded short-term summary (`<= 12,000` chars) with prompt-injection defense and verbatim `cutoff` echo (`summary`, `cutoff`). |
 
 ## 2. Continuous Wiki Maintenance Runner (`WikiMaintenanceRunner`)
 

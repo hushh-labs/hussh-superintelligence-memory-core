@@ -8,20 +8,18 @@
 
 <p align="center">
   <a href="https://www.hussh.si/"><strong>hussh.si</strong></a> &nbsp;/&nbsp;
-  <a href="docs/README.md">Documentation Hub</a> &nbsp;/&nbsp;
-  <a href="docs/memory-agents.md">Operating Memory Agents</a> &nbsp;/&nbsp;
-  <a href="docs/memory-and-blobs.md">Memory &amp; Blobs</a> &nbsp;/&nbsp;
-  <a href="docs/pchp-and-puppy-relay.md">PCHP &amp; Puppy Relay</a> &nbsp;/&nbsp;
-  <a href="docs/harness-and-tracks.md">Evaluation Harness</a> &nbsp;/&nbsp;
-  <a href="docs/extension-guide.md">Extension Guide</a> &nbsp;/&nbsp;
-  <a href="AGENTS.md">Coding Agents</a> &nbsp;/&nbsp;
+  <a href="docs/README.md">Docs</a> &nbsp;/&nbsp;
+  <a href="docs/memory-agents.md">Memory Agents</a> &nbsp;/&nbsp;
+  <a href="docs/memory-and-blobs.md">Blobs &amp; PKM</a> &nbsp;/&nbsp;
+  <a href="docs/pchp-and-puppy-relay.md">PCHP &amp; Relay</a> &nbsp;/&nbsp;
+  <a href="docs/harness-and-tracks.md">Harness</a> &nbsp;/&nbsp;
   <a href="LICENSE">Apache-2.0</a>
 </p>
 
 > [!IMPORTANT]
-> **Possessing memory is never permission to share it.** Every Personal Information Agent context rests on one foundation: turning unstructured personal files and live streams into accurate, encrypted, sensitivity-segregated memory on the owner's own hardware. Solving our **six operating memory agents**, cryptographic erasure, and fail-closed **PCHP** consent handshakes with compact local models is the first step for personal superintelligence.
+> **Possessing memory is never permission to share it.** Every Personal Information Agent context starts on owner hardware: turning personal files and live streams into accurate, encrypted, sensitivity-segregated memory with compact local models, cryptographic erasure, and fail-closed **PCHP** consent handshakes.
 
-**hussh Superintelligence Memory Core** is the standalone (`Apache-2.0`) Python reference core and evaluation harness for **On-Device Personal Superintelligence**. It replicates the exact operating memory agents, encrypted blob and PKM custody, **PCHP Information Door**, Track B **Sealed Puppy Relay**, and **Two-Layer Blind Evaluation Harness** used in **hussh One** so local-model breakthroughs integrate directly back into production.
+**hussh Superintelligence Memory Core** is the standalone (`Apache-2.0`) Python reference core and evaluation harness for **On-Device Personal Superintelligence**. It mirrors the exact six operating memory agents, encrypted blob and PKM custody, **PCHP Information Door**, Track B **Sealed Puppy Relay**, and **Two-Layer Blind Evaluation Harness** running inside **hussh One** so local-model breakthroughs integrate directly back into production.
 
 ## Visual Map
 
@@ -34,34 +32,33 @@
 </p>
 
 ```mermaid
-flowchart LR
+flowchart TB
   accTitle: hussh Superintelligence Memory Core trust boundaries and operating memory pipeline
-  accDescr: Inbound owner files and connectors enter a unified encrypted blob store, pass through 6 operating memory agents and a continuous Wiki Maintenance Runner into encrypted Wiki and NoSQL PKM storage, and cross external boundaries only through the fail-closed PCHP Information Door over Track A on-phone models or the Track B Sealed Puppy Relay.
+  accDescr: Inbound owner files and connectors enter a unified encrypted blob store, pass through six operating memory agents and a Wiki Maintenance Runner into encrypted Wiki and NoSQL PKM storage, and cross external boundaries only through the fail-closed PCHP Information Door over Track A on-phone models or the Track B Sealed Puppy Relay.
 
-  subgraph ExternalSources["Inbound Personal Signals"]
-    Files["Owner Files (CSV, PDF, Notes, JSON)"]
-    Connectors["Outer Connectors (Threads, Feeds, Attachments)"]
+  subgraph Inbound["1. Inbound Signals"]
+    Files["Owner Files<br/>CSV · PDF · Notes · JSON"]
+    Connectors["Outer Connectors<br/>Threads · Feeds · Attachments"]
   end
 
-  subgraph MemoryAgents["Operating Memory Agents (Kernel v3)"]
-    Pipeline["4-Stage PKM Pipeline (Segment -> Intent -> Merge -> Structure & Sensitivity)"]
-    Rolling["Chat Memory Manager (memory.md) & STM Summarizer (<= 12k)"]
-    Maint["Wiki Maintenance Runner (Dedup, hot.md Lint, 5-Outcome Forget)"]
+  subgraph Agents["2. Six Operating Memory Agents (Kernel v3)"]
+    Pipeline["4-Stage PKM Pipeline<br/>Segment -> Intent -> Merge -> Structure"]
+    Rolling["Chat Memory & STM<br/>memory.md · 12k Rolling Context"]
+    Maint["Wiki Maintenance Runner<br/>Dedup · hot.md Lint · 5-Outcome Forget"]
   end
 
-  subgraph OwnerCore["Owner Encrypted Core (HCE1 · Zero Cloud)"]
-    Blobs["Unified Encrypted Blob Store (files + connector:* + wiki)"]
-    Wiki["Personal Wiki Autowriter (Supersession, Tombstones, hot.md)"]
-    PKM["Schema-Flexible NoSQL PKM (CAS Revisions, Local-Only Sensitive Trees)"]
-    InfoDoor["PCHP Information Door (CRT, HFG: Token, Sealed Envelope, Transparency Log)"]
+  subgraph Custody["3. Owner Encrypted Core (HCE1 · Zero Cloud)"]
+    Blobs["Unified Blob Store<br/>files · connector:* · wiki"]
+    Wiki["Personal Wiki<br/>Supersession · Tombstones · hot.md"]
+    PKM["Nested NoSQL PKM<br/>CAS · Local-Only Sensitive Trees"]
+    InfoDoor["PCHP Information Door<br/>CRT · HFG: Handle · Hash Ledger"]
   end
 
-  subgraph ExecutionTracks["Local Inference Tracks"]
-    TrackA["Track A: On-Phone Resident Model (<= 3.5 GB cap / <= 3.0 GB target)"]
-    TrackB["Track B: Sealed Puppy Relay (X25519 Phone to Local LM Studio)"]
+  subgraph Tracks["4. Local Inference & Counterparty"]
+    TrackA["Track A: On-Phone<br/><= 3.5 GB Cap · <= 3.0 GB Target"]
+    TrackB["Track B: Puppy Relay<br/>X25519 Phone -> Local LM Studio"]
+    Counterparty["External Counterparty<br/>Scoped Handshake & Cited Reply"]
   end
-
-  Counterparty["External Counterparty (Scoped Handshake Request)"]
 
   Files --> Blobs
   Connectors --> Blobs
@@ -73,43 +70,43 @@ flowchart LR
   Maint --> PKM
   Wiki --> Blobs
   Counterparty -->|"1. Handshake Knock"| InfoDoor
-  PKM -->|"2. Fail-Closed Scoped Read"| InfoDoor
+  PKM -->|"2. Scoped Read"| InfoDoor
   Wiki --> InfoDoor
   InfoDoor --> TrackA
   InfoDoor --> TrackB
-  TrackA -->|"3. Cited Reply + Missing-Field Honesty"| Counterparty
-  TrackB -->|"3. Cited Reply + Missing-Field Honesty"| Counterparty
+  TrackA -->|"3. Cited Reply"| Counterparty
+  TrackB -->|"3. Cited Reply"| Counterparty
 ```
 
 ## Five Core Pillars
 
-| Pillar | Status | What It Owns | Security & Correctness Guarantee |
-| :--- | :--- | :--- | :--- |
-| **[Operating Memory Agents](docs/memory-agents.md)** | `Live` | Full 6-agent production suite (`memory_segmentation`, `memory_intent`, `memory_merge`, `pkm_structure`, `chat_memory_manager`, `chat_stm`) over shared Kernel v3 + `WikiMaintenanceRunner` | Explicit `sensitivity_labels` isolate restricted and confidential facts locally (`exposure_eligibility = False`); ephemeral commands, prompt injections, and raw secrets fail closed; 1-to-1 harvestable back into **One** |
-| **[Memory & Unified Blobs](docs/memory-and-blobs.md)** | `Live` | Content-addressed encrypted blobs (`files`, `connector:*`, compiled `wiki` Markdown pages), Personal Wiki Autowriter, and schema-flexible nested NoSQL PKM | Per-item `HCE1` AES-256-GCM encryption at rest; `forget` shreds per-item encryption keys for cryptographic erasure; global `topic_key` supersession eliminates stale facts across recall and `hot.md` |
-| **[PCHP Information Door & Puppy Relay](docs/pchp-and-puppy-relay.md)** | `Live` | Consent Receipt Tokens (**CRT**), revocable `HFG:` Information Access Tokens, **Sealed Envelopes**, **Hash-Chained Transparency Log**, and **Track B Sealed Puppy Relay** | Unknown scopes fail closed to Tier 4; sensitive domains stay local-only; revoked or foreign handles are refused immediately; pairwise pseudonyms prevent counterparty correlation |
-| **Loopback Runtime (`LM Studio`)** | `Live` | Strict loopback-only `LocalModelPort` (`127.0.0.1` / `localhost`) with strict JSON Schema decoding and optional Google ADK `BaseLlm` bridge | Blocks cloud vendor fallbacks and hostname spoofing; separates per-agent model latency (`T_model`) from cryptographic storage commit latency (`T_commit`) |
-| **[Two-Layer Evaluation Harness](docs/harness-and-tracks.md)** | `Live` | Layer-1 **16-gate** conformance & Peak RSS/token profiler + Layer-2 **Blind Review-Queue Judge** | Unmarked planted positive and negative controls automatically `VOID` rubber-stamped or hallucinated runs; enforces the Semantic Boundary against regex shortcuts |
+| Pillar | Status | Boundary & Guarantee |
+| :--- | :--- | :--- |
+| **[Operating Memory Agents](docs/memory-agents.md)** | `Live` | Six production agents (`Segmentation`, `Intent`, `Merge`, `PKM Structure`, `Chat Memory`, `STM`) over Kernel v3 + `WikiMaintenanceRunner`; restricted facts stay local-only (`exposure_eligibility = False`) and ephemeral/secret inputs fail closed. |
+| **[Memory & Unified Blobs](docs/memory-and-blobs.md)** | `Live` | Content-addressed `HCE1` AES-256-GCM blobs (`files`, `connector:*`, `wiki`), Personal Wiki Autowriter with global `topic_key` supersession, nested NoSQL PKM CAS revisions, and O(1) key-shredding `forget`. |
+| **[PCHP Information Door & Puppy Relay](docs/pchp-and-puppy-relay.md)** | `Live` | Consent Receipt Tokens (`CRT`), one-time `HFG:` handles, Sealed Envelopes, hash-chained Transparency Log, pairwise pseudonyms, fail-closed Tier 4 unknown scopes, and Track B `X25519` Puppy Relay. |
+| **Loopback Runtime (`LM Studio`)** | `Live` | Strict loopback-only `LocalModelPort` (`127.0.0.1` / `localhost`) with strict JSON Schema decoding, optional Google ADK `BaseLlm` bridge, and split `T_model` vs. `T_commit` telemetry. |
+| **[Two-Layer Evaluation Harness](docs/harness-and-tracks.md)** | `Live` | Layer-1 **16-gate** conformance & Peak RSS profiler plus Layer-2 **Blind Review-Queue Judge** with unmarked planted controls that automatically `VOID` rubber-stamped or hallucinated runs. |
 
 ## Quickstart in Three Commands
 
-Requires **Python 3.11+**. Core runtime dependencies are strictly minimal (`cryptography` and `pydantic`).
+Requires **Python 3.11+**. Core runtime dependencies stay strictly minimal (`cryptography` and `pydantic`).
 
 ```bash
 # 1. Install the core package and test runner
 pip install -e ".[dev]"
 
-# 2. Verify all 16 cryptographic, operating memory-agent, PCHP, Puppy Relay, and loopback gates
+# 2. Verify all 16 cryptographic, operating-agent, PCHP, Puppy Relay, and loopback gates
 hussh-memory conformance
 
-# 3. Benchmark all 6 operating memory agents + Wiki Maintenance Runner and inspect an encrypted store
+# 3. Benchmark all 6 operating memory agents and inspect an encrypted store
 hussh-memory agents-bench
 hussh-memory demo --store-dir .local_store/demo_arjun && hussh-memory inspect --store-dir .local_store/demo_arjun
 ```
 
 ### Run Live Against a Local Open-Weight Model (LM Studio)
 
-Start **LM Studio** locally (`http://127.0.0.1:1234/v1`) with any resident open-weight model loaded, then run all 16 gates, per-agent benchmarking, and an unhinted Track B Sealed Puppy Relay session:
+Start **LM Studio** locally (`http://127.0.0.1:1234/v1`) with any resident open-weight model loaded:
 
 ```bash
 hussh-memory conformance --lmstudio-model google/gemma-4-12b
@@ -120,12 +117,12 @@ hussh-memory inspect --store-dir .local_store/live_demo
 
 ## Two Execution Tracks
 
-Modern AI-native smartphones (8 GB to 12 GB iOS devices with the standard `increased-memory-limit` entitlement and 12 GB to 16 GB Android flagships) comfortably support quantized 3B to 4B resident models when memory discipline is respected:
+Modern AI-native smartphones (8 GB to 12 GB iOS devices with `increased-memory-limit` and 12 GB to 16 GB Android flagships) comfortably run quantized 3B to 4B resident models when memory discipline is respected:
 
-| Track | Topology | Memory Budget | Primary Research Focus |
-| :--- | :--- | :--- | :--- |
-| **Track A: Autonomous On-Phone** | 100% resident on a single smartphone (zero cloud calls) | **`<= 3.5 GB` Peak RSS hard ceiling** (`<= 3.0 GB` sustained efficiency target for 8 GB base phones) | Quantization, QAT/LoRA/distillation, grammar-constrained JSON decoding, decomposed vs. fused 6-agent memory execution |
-| **Track B: Sealed Puppy Relay** | Lightweight on-phone PCHP gate + ephemeral `X25519 + AES-256-GCM` relay to a resident local model on the owner's computer | Minimized phone footprint + conservative resident model footprint on the paired computer | Sensitivity-aware edge routing, multi-document synthesis over larger local models, zero-cloud paired-device privacy |
+| Track | Topology & RAM Budget | Research Focus |
+| :--- | :--- | :--- |
+| **Track A: Autonomous On-Phone** | 100% resident on one smartphone; **`<= 3.5 GB` Peak RSS cap** (`<= 3.0 GB` sustained target) | Quantization, LoRA/distillation, grammar-constrained JSON decoding, decomposed vs. fused 6-agent execution |
+| **Track B: Sealed Puppy Relay** | On-phone PCHP gate + `X25519 + AES-256-GCM` relay to local LM Studio on owner computer | Sensitivity-aware edge routing, multi-document local synthesis, zero-cloud paired-device privacy |
 
 ## Ecosystem and Related Surfaces
 
@@ -133,21 +130,21 @@ This repository is the standalone local memory and evaluation core inside the br
 
 | Surface | Role | Relationship to Memory Core |
 | :--- | :--- | :--- |
-| **[hussh One (`hushh-labs/hushh-research`)](https://github.com/hushh-labs/hushh-research)** | Flagship Personal Information Agent monorepo across Web, iOS, Android, GKE Confidential Sandbox, BYOC, and Local Puppy | Production home of the 6 operating memory agents, encrypted PKM, and PCHP protocol; local-model and decoding breakthroughs verified on this core drop directly back into **One** and **Puppy One** |
-| **[hussh Platform (`hussh.si`)](https://www.hussh.si)** | Canonical public product and trust platform | Owner-facing experience for personal information custody, explicit consent, and private agent orchestration |
-| **[hussh Wiki (`wiki.hussh.si`)](https://wiki.hussh.si)** | Canonical organizational and architectural knowledge base | Durable brand identity rules, architectural standards, and living records across the **hussh** ecosystem |
+| **[hussh One (`hushh-labs/hushh-research`)](https://github.com/hushh-labs/hushh-research)** | Flagship Personal Information Agent monorepo | Production home of the 6 operating memory agents, encrypted PKM, and PCHP; breakthroughs verified here drop directly back into **One** and **Puppy One** |
+| **[hussh Platform (`hussh.si`)](https://www.hussh.si)** | Canonical public product platform | Owner-facing experience for personal information custody, explicit consent, and private agent orchestration |
+| **[hussh Wiki (`wiki.hussh.si`)](https://wiki.hussh.si)** | Canonical architecture knowledge base | Durable brand identity rules, architectural standards, and living records across **hussh** |
 
 ## Documentation Map
 
 | Guide | Best For |
 | :--- | :--- |
 | **[Documentation Hub](docs/README.md)** | Role-based reading paths and full source module map |
-| **[Operating Memory Agents](docs/memory-agents.md)** | Replicating and optimizing all 6 operating memory agents (`Segmentation`, `Intent`, `Merge`, `PKM Structure`, `Chat Memory Manager`, `STM`) and `WikiMaintenanceRunner` |
-| **[Memory, Unified Blobs & PKM](docs/memory-and-blobs.md)** | Understanding unified blob custody, `HCE1` encryption, global supersession, cryptographic `forget`, and sensitivity fences |
-| **[PCHP Information Door & Puppy Relay](docs/pchp-and-puppy-relay.md)** | Understanding the consent handshake, scope tiers, transparency log verification, and `X25519` sealed relay frames |
-| **[Evaluation Harness & Tracks](docs/harness-and-tracks.md)** | Running all 16 Layer-1 gates, Track A (`3.5 GB` / `3.0 GB`) & Track B benchmarks, and Layer-2 blind judging |
-| **[Researcher & Builder Extension Guide](docs/extension-guide.md)** | Plugging in quantized models, LoRA adapters, or fused `MemoryPipelinePort` checkpoints without breaking frozen trust seams |
-| **[Public Development Datasets](datasets/public_dev/README.md)** | Inspecting synthetic profiles and multi-blob PCHP test fixtures |
+| **[Operating Memory Agents](docs/memory-agents.md)** | All 6 operating agent manifests, Kernel v3, and `WikiMaintenanceRunner` |
+| **[Memory, Unified Blobs & PKM](docs/memory-and-blobs.md)** | Unified `HCE1` blobs, global supersession, `forget`, and sensitivity fences |
+| **[PCHP Information Door & Puppy Relay](docs/pchp-and-puppy-relay.md)** | Consent handshake, Tier 1 to Tier 4 scopes, ledger, and `X25519` relay |
+| **[Evaluation Harness & Tracks](docs/harness-and-tracks.md)** | All 16 Layer-1 gates, Track A/B RAM budgets, and Layer-2 blind judge |
+| **[Researcher & Builder Extension Guide](docs/extension-guide.md)** | Plugging in models or fused `MemoryPipelinePort` checkpoints safely |
+| **[Public Development Datasets](datasets/public_dev/README.md)** | Synthetic profiles and multi-blob PCHP test fixtures |
 
 ## Working with Coding Agents
 

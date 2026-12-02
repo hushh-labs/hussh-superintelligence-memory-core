@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -57,6 +58,25 @@ def strip_links_and_urls(line: str) -> str:
     return out
 
 
+def read_png_dimensions(png_path: Path) -> tuple[int, int]:
+    """Read (width, height) directly from the PNG IHDR chunk without extra dependencies."""
+    header = png_path.read_bytes()[:24]
+    if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        raise ValueError(f"Invalid PNG header: {png_path}")
+    width, height = struct.unpack(">II", header[16:24])
+    return width, height
+
+
+def has_crushed_horizontal_mermaid(markdown: str) -> bool:
+    """Reject wide multi-subgraph flowchart LR / graph LR blocks that crush legibility on desktop and mobile."""
+    for block in re.findall(r"```mermaid\s*([\s\S]*?)```", markdown):
+        first_line = next((ln.strip() for ln in block.splitlines() if ln.strip()), "")
+        if re.match(r"^(?:flowchart|graph)\s+LR\b", first_line, re.IGNORECASE):
+            if len(re.findall(r"^\s*subgraph\b", block, re.MULTILINE)) >= 3:
+                return True
+    return False
+
+
 def self_test() -> list[str]:
     """Prove every rule catches real regressions and allows immutable technical identifiers."""
     problems: list[str] = []
@@ -106,6 +126,13 @@ def self_test() -> list[str]:
     if FORBIDDEN_SLANG_RE.search("This is a standalone Python reference core."):
         problems.append("self-test wrongly flagged clean standalone prose")
 
+    crushed_mermaid = "```mermaid\nflowchart LR\n  subgraph A\n  end\n  subgraph B\n  end\n  subgraph C\n  end\n```"
+    vertical_mermaid = "```mermaid\nflowchart TB\n  subgraph A\n  end\n  subgraph B\n  end\n  subgraph C\n  end\n```"
+    if not has_crushed_horizontal_mermaid(crushed_mermaid):
+        problems.append("self-test failed to flag wide horizontal multi-subgraph flowchart LR")
+    if has_crushed_horizontal_mermaid(vertical_mermaid):
+        problems.append("self-test wrongly flagged vertical flowchart TB")
+
     return problems
 
 
@@ -126,7 +153,7 @@ def iter_active_docs() -> list[Path]:
 def main() -> int:
     failures: list[str] = self_test()
 
-    # 1. Verify no hand-coded SVG banners remain in docs/assets/brand/
+    # 1. Verify no hand-coded SVG banners remain in docs/assets/brand/ and PNGs meet 2x Retina + aspect ratio floors
     brand_dir = REPO_ROOT / "docs" / "assets" / "brand"
     if not brand_dir.exists():
         failures.append("Missing docs/assets/brand directory")
@@ -134,11 +161,27 @@ def main() -> int:
         stray_svgs = sorted(brand_dir.glob("*.svg"))
         for svg in stray_svgs:
             failures.append(f"Hand-coded SVG banner prohibited in brand assets: {svg.relative_to(REPO_ROOT)}")
+        pngs = sorted(brand_dir.glob("*.png"))
+        if not pngs:
+            failures.append("Expected 2x Retina PNG brand assets in docs/assets/brand/")
+        for png in pngs:
+            try:
+                pw, ph = read_png_dimensions(png)
+                if pw < 2000:
+                    failures.append(f"{png.relative_to(REPO_ROOT)}: width {pw}px < 2000px 2x Retina floor")
+                if ph / max(pw, 1) < 0.42:
+                    failures.append(
+                        f"{png.relative_to(REPO_ROOT)}: aspect ratio {ph / pw:.2f} < 0.42 (too skinny for mobile readability)"
+                    )
+            except ValueError as exc:
+                failures.append(str(exc))
 
-    # 2. Verify zero shields.io clutter on root README.md
+    # 2. Verify zero shields.io clutter and mobile/desktop vertical Mermaid layout on root README.md
     readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     if "shields.io" in readme_text:
         failures.append("README.md: shields.io badges are prohibited on root README.md")
+    if has_crushed_horizontal_mermaid(readme_text):
+        failures.append("README.md: use vertical 'flowchart TB' instead of multi-subgraph 'flowchart LR' for mobile/desktop readability")
 
     # 3. Verify every active doc file
     for doc_path in iter_active_docs():

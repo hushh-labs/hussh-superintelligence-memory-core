@@ -15,18 +15,18 @@ sequenceDiagram
   accTitle: Unified encrypted blob ingestion, Wiki supersession, and PKM projection flow
   accDescr: Inbound owner files and outer connectors enter EncryptedBlobStore under per-item HCE1 AES-256-GCM keys, update Personal Wiki claims with global supersession, compile canonical Markdown blobs, and project active facts into EncryptedPkmStore behind sensitivity and conflict guards.
 
-  participant Source as Owner Files / Outer Connector
-  participant Blobs as EncryptedBlobStore
-  participant Wiki as Personal Wiki Autowriter
-  participant PKM as EncryptedPkmStore
+  participant Source as Owner Files
+  participant Blobs as Blob Store
+  participant Wiki as Personal Wiki
+  participant PKM as PKM Store
 
-  Source->>Blobs: put_blob(origin="files" | "connector:*")
-  Blobs-->>Blobs: Encrypt HCE1 AES-256-GCM under unique per-item key
-  Blobs->>Wiki: upsert_claim(topic_key, statement, WikiSourceRef)
-  Wiki-->>Wiki: Mark prior active claims for topic_key as superseded
-  Wiki->>Blobs: Compile canonical Markdown page as origin="wiki" blob
-  Wiki->>PKM: project_wiki_claim (wiki_claim_projection_v1)
-  PKM-->>PKM: Enforce non-externalizable, specialist, and anti-broadening guards
+  Source->>Blobs: put_blob("files" | "connector:*")
+  Blobs-->>Blobs: Seal HCE1 AES-256-GCM (per-item key)
+  Blobs->>Wiki: upsert_claim(topic_key, WikiSourceRef)
+  Wiki-->>Wiki: Supersede prior claims for topic_key
+  Wiki->>Blobs: Store compiled Markdown (origin="wiki")
+  Wiki->>PKM: project_wiki_claim (v1 projection)
+  PKM-->>PKM: Enforce sensitivity & conflict guards
 ```
 
 ## 1. Unified Encrypted Blob Layer

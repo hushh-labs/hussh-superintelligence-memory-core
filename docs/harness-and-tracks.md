@@ -13,12 +13,12 @@ flowchart TB
   accTitle: Two-layer evaluation harness separating 16-gate conformance from blind semantic judging
   accDescr: Local open-weight models execute 16 Layer-1 conformance gates covering encryption, PCHP, Puppy Relay, and all 6 operating Memory Agents with split T_model and T_commit telemetry before entering a shuffled Layer-2 blind review queue graded without access to the control seal.
 
-  Model["Local Open-Weight Model (Track A On-Phone or Track B LM Studio)"]
-  L1["Layer 1: 16-Gate Conformance & Operating-Agent Profiler"]
-  Metrics["Split Metrics: Per-Agent T_model vs. T_commit + Peak RSS + Tokens"]
-  L2["Layer 2: Shuffled Blind Review Queue (Candidates + 4 Neg / 2 Pos Controls)"]
-  Judge["Isolated Read-Only Grader (Zero Access to Seed or Seal)"]
-  Score["Deterministic Scorer (VALID Accuracy or VOID on Control Miss)"]
+  Model["Local Open-Weight Model<br/>Track A On-Phone or Track B LM Studio"]
+  L1["Layer 1: 16-Gate Conformance<br/>Crypto · PCHP · 6 Operating Agents"]
+  Metrics["Split Telemetry<br/>T_model vs. T_commit · Peak RSS · Tokens"]
+  L2["Layer 2: Blind Review Queue<br/>Shuffled Candidates + 4 Neg / 2 Pos Controls"]
+  Judge["Isolated Read-Only Grader<br/>Zero Access to Seed or Seal"]
+  Score["Deterministic Scorer<br/>VALID Accuracy or VOID on Control Miss"]
 
   Model --> L1
   L1 --> Metrics

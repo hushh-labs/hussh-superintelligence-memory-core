@@ -15,20 +15,20 @@ sequenceDiagram
   accTitle: Channel-agnostic PCHP consent handshake and revocation sequence
   accDescr: External counterparties knock through PchpDataDoor, fail closed on unregistered scopes, receive a Consent Receipt Token and one-time HFG capability handle upon owner approval, read strictly eligible scopes into an AES-256-GCM SealedEnvelope with hash-chained ledger receipts, and lose access immediately upon revocation.
 
-  participant Req as External Counterparty
-  participant Door as PCHP Information Door
-  participant Store as Encrypted PKM + Wiki
-  participant Log as HashChainedTransparencyLog
+  participant Req as Counterparty
+  participant Door as PCHP Info Door
+  participant Store as PKM + Wiki
+  participant Log as Hash Ledger
 
-  Req->>Door: 1. submit_handshake_request(scopes, purpose, ttl)
-  Door-->>Req: CONSENT_REQUIRED (unmapped scopes fail closed to Tier 4)
-  Door->>Log: 2. Owner approves -> append signed GRANT receipt
-  Door-->>Req: CRT + one-time capability handle (HFG:<b64url>.<hmac>)
-  Req->>Door: 3. read_scoped(HFG: handle, requested_scopes, idempotency_key)
-  Door->>Store: Read strictly approved + exposure-eligible scopes
-  Door->>Log: Append signed READ receipt (chained to prev_hash)
-  Door-->>Req: AES-256-GCM SealedEnvelope (facts, citations, missing_scopes)
-  Door->>Log: 4. revoke_grant -> append REVOKE receipt (immediate denial)
+  Req->>Door: 1. Handshake request (scopes, ttl)
+  Door-->>Req: CONSENT_REQUIRED (unknown -> Tier 4)
+  Door->>Log: 2. Owner approves -> signed GRANT
+  Door-->>Req: CRT + one-time HFG: handle
+  Req->>Door: 3. read_scoped(HFG:, idempotency_key)
+  Door->>Store: Read approved & eligible scopes
+  Door->>Log: Append chained READ receipt
+  Door-->>Req: SealedEnvelope (facts + missing_scopes)
+  Door->>Log: 4. revoke_grant -> immediate denial
 ```
 
 ## 1. Four PCHP Cryptographic Primitives
@@ -56,15 +56,15 @@ sequenceDiagram
   accTitle: Track B Sealed Puppy Relay phone-to-computer X25519 inference sequence
   accDescr: The owner smartphone establishes ephemeral X25519 plus HKDF-SHA256 keys with the owner trusted computer, seals an inference.request frame with canonical session AAD and monotonic nonces, executes local LM Studio inference, and returns a sealed inference.response frame.
 
-  participant Phone as Owner Smartphone (p2d)
-  participant Relay as Sealed Puppy Relay (X25519 + AES-256-GCM)
-  participant Comp as Owner Trusted Computer (d2p + LM Studio)
+  participant Phone as Smartphone (p2d)
+  participant Relay as Puppy Relay (X25519)
+  participant Comp as Trusted PC (d2p)
 
-  Phone->>Comp: Ephemeral X25519 public key handshake -> HKDF-SHA256 session keys
-  Phone->>Relay: seal_frame("inference.request", scoped_envelope, seq=1, dir="p2d")
-  Relay->>Comp: open_frame -> verify AAD + monotonic seq -> run local LM Studio model
-  Comp->>Relay: seal_frame("inference.response", cited_reply, seq=1, dir="d2p")
-  Relay->>Phone: open_frame -> verify AAD + monotonic seq -> return verified reply
+  Phone->>Comp: Ephemeral X25519 -> HKDF session keys
+  Phone->>Relay: seal_frame("inference.request", seq=1)
+  Relay->>Comp: open_frame -> verify AAD -> local LM Studio
+  Comp->>Relay: seal_frame("inference.response", seq=1)
+  Relay->>Phone: open_frame -> verify AAD -> cited reply
 ```
 
 ### Wire-Level Security Properties
