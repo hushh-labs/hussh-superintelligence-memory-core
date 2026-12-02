@@ -70,6 +70,8 @@ All subagents are advisory and read-only. The parent owns patches, commits, and 
 ```bash
 pytest -q
 hussh-memory conformance
-# Plus live resident model check whenever LM Studio is active on 127.0.0.1:1234:
+hussh-memory agents-bench
+# Plus live resident model checks whenever LM Studio is active on 127.0.0.1:1234:
 hussh-memory conformance --lmstudio-model <resident-model-id>
+hussh-memory agents-bench --lmstudio-model <resident-model-id>
 ```

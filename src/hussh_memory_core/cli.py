@@ -256,6 +256,42 @@ def cmd_judge_score(args: argparse.Namespace) -> int:
     return 0 if result["status"] == "VALID" else 2
 
 
+def cmd_agents_bench(args: argparse.Namespace) -> int:
+    model = _select_model(args.lmstudio_model, args.base_url)
+    node = PersonalIntelligenceNode(owner_id="owner_agents_bench", model=model)
+    pkm_turn = node.process_memory_message(
+        message=args.message,
+        observed_at="2026-12-01T12:00:00+00:00",
+    )
+    chat_prop, chat_tel = node.memory_agents.consolidate_chat_memory(
+        current_markdown="# Owner Memory\n- Based in Bengaluru.",
+        new_messages=[{"role": "user", "content": args.message}],
+        target_tokens=1024,
+    )
+    stm_prop, stm_tel = node.memory_agents.summarize_short_term(
+        previous_summary="",
+        messages=[{"role": "user", "content": args.message}],
+        cutoff="bench_cutoff_01",
+    )
+    maint = node.maintenance.run_maintenance_lint()
+    all_tels = [*pkm_turn.stage_telemetry, chat_tel, stm_tel]
+    report = {
+        "model_id": model.model_id,
+        "leaderboard_eligible": not model.is_ci_test_double,
+        "pkm_outcomes": [o.model_dump(mode="json") for o in pkm_turn.outcomes],
+        "chat_memory_chars": len(chat_prop.markdown),
+        "stm_summary_chars": len(stm_prop.summary),
+        "stm_cutoff_preserved": stm_prop.cutoff == "bench_cutoff_01",
+        "maintenance_lint": maint.model_dump(mode="json"),
+        "stage_telemetry": [t.model_dump(mode="json") for t in all_tels],
+        "t_model_total_ms": round(sum(t.t_model_ms for t in all_tels), 3),
+        "t_commit_ms": pkm_turn.t_commit_ms,
+        "total_tokens": sum(t.total_tokens for t in all_tels),
+    }
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0 if maint.healthy else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="hussh-memory",
@@ -300,6 +336,16 @@ def main(argv: list[str] | None = None) -> int:
     p_js.add_argument("--seal-path", required=True, help="External seal JSON path.")
     p_js.add_argument("--verdicts", required=True, help="JSONL file of VerdictRecord entries.")
     p_js.set_defaults(func=cmd_judge_score)
+
+    p_ab = sub.add_parser("agents-bench", help="Benchmark all 6 operating Memory Agents and Wiki Maintenance Runner.")
+    p_ab.add_argument("--lmstudio-model", default="", help="Optional resident LM Studio model ID.")
+    p_ab.add_argument("--base-url", default="http://127.0.0.1:1234/v1", help="Loopback LM Studio URL.")
+    p_ab.add_argument(
+        "--message",
+        default="I joined Nova Labs as Staff Intelligence Engineer.\nMy base salary is 240000 USD per year.",
+        help="Owner message processed through the 6 operating Memory Agents.",
+    )
+    p_ab.set_defaults(func=cmd_agents_bench)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

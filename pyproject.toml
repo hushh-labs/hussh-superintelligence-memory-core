@@ -36,6 +36,9 @@ hussh-memory = "hussh_memory_core.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+hussh_memory_core = ["agents/manifests/*.md", "agents/manifests/*.yaml"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

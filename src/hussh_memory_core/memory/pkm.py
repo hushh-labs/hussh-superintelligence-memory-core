@@ -213,6 +213,7 @@ class EncryptedPkmStore:
         page_revision: int,
         claim: WikiClaim,
         active_recipient_count: int = 0,
+        force_private: bool = False,
     ) -> WikiProjectionReceipt:
         """Project an active Wiki claim into PKM following `wiki_claim_projection_v1` invariants."""
         if claim.status != "active" or not claim.sources:
@@ -243,9 +244,9 @@ class EncryptedPkmStore:
             self._projection_receipts[receipt_id] = receipt
             return receipt
 
-        # Invariant 2: Anti-broadening fence when an active PCHP grant already covers a new leaf.
+        # Invariant 2: Anti-broadening fence + explicit sensitivity isolation (`force_private`).
         is_new_leaf = existing is None
-        if is_new_leaf and active_recipient_count > 0:
+        if force_private or (is_new_leaf and active_recipient_count > 0):
             state: Literal["materialized", "private_candidate"] = "private_candidate"
             eligible = False
         else:

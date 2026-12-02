@@ -1,6 +1,6 @@
 # Memory, Unified Blobs, and Schema-Flexible PKM
 
-[Documentation Hub](README.md) · [Repository Root](../README.md) · [Next: PCHP & Sealed Puppy Relay](pchp-and-puppy-relay.md)
+[Documentation Hub](README.md) · [Repository Root](../README.md) · [Operating Memory Agents](memory-agents.md) · [Next: PCHP & Sealed Puppy Relay](pchp-and-puppy-relay.md)
 
 Personal knowledge arrives in heterogeneous formats: spreadsheets, PDFs, notes, JSON exports, and live connector streams. Splitting unstructured files, compiled summaries, and structured facts into incompatible silos creates drift, stale context, and incomplete deletion.
 

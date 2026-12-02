@@ -2,22 +2,25 @@
 
 [Documentation Hub](README.md) · [Previous: PCHP & Sealed Puppy Relay](pchp-and-puppy-relay.md) · [Next: Extension Guide](extension-guide.md)
 
-A benchmark that ranks models on latency alone crowns a fast small model that hallucinates facts or drops required JSON fields. **hussh Superintelligence Memory Core** solves this with a **Two-Layer Evaluation Harness** that separates **structural & cryptographic correctness** (Layer 1) from **blind semantic faithfulness** (Layer 2), while keeping model inference speed strictly separate from encrypted storage speed.
+A benchmark that ranks models on latency alone crowns a fast small model that hallucinates facts or drops required JSON fields. **hussh Superintelligence Memory Core** solves this with a **Two-Layer Evaluation Harness** that separates **structural, cryptographic, and operating-agent correctness** (Layer 1, 16 gates) from **blind semantic faithfulness** (Layer 2), while keeping per-agent model inference speed strictly separate from encrypted storage commit speed.
 
 ## Evaluation Architecture
 
 ```mermaid
 flowchart TB
+  accTitle: Two-layer evaluation harness separating 16-gate conformance from blind semantic judging
+  accDescr: Local open-weight models execute 16 Layer-1 conformance gates covering encryption, PCHP, Puppy Relay, and all 6 operating Memory Agents with split T_model and T_commit telemetry before entering a shuffled Layer-2 blind review queue graded without access to the control seal.
+
   Model["Local Open-Weight Model (Track A On-Phone or Track B LM Studio)"]
-  L1["Layer 1: 12-Gate Conformance & Telemetry Profiler"]
-  Metrics["Split Metrics: T_model vs. T_commit + Peak RSS + Tokens"]
+  L1["Layer 1: 16-Gate Conformance & Operating-Agent Profiler"]
+  Metrics["Split Metrics: Per-Agent T_model vs. T_commit + Peak RSS + Tokens"]
   L2["Layer 2: Shuffled Blind Review Queue (Candidates + 4 Neg / 2 Pos Controls)"]
   Judge["Isolated Read-Only Grader (Zero Access to Seed or Seal)"]
   Score["Deterministic Scorer (VALID Accuracy or VOID on Control Miss)"]
 
   Model --> L1
   L1 --> Metrics
-  L1 -->|"Pass 12/12 Floor"| L2
+  L1 -->|"Pass 16/16 Floor"| L2
   L2 --> Judge
   Judge -->|"JSONL Verdicts + Verbatim Citations"| Score
 ```
@@ -26,7 +29,7 @@ flowchart TB
 
 Modern AI-native smartphones ship with substantial unified memory: **8 GB to 12 GB** on current Apple Intelligence iPhones (with Apple's standard `com.apple.developer.kernel.increased-memory-limit` ML entitlement granting ~5.0 GB to 5.5 GB before OS jetsam pressure) and **12 GB to 16 GB** on flagship Android AI devices.
 
-Raising Track A's memory boundary to **`<= 3.5 GB` Peak RSS** (with a **`<= 3.0 GB` sustained efficiency target**) hits the exact hardware inflection point where quantized **3B to 4B class models + grammar-constrained KV cache** fit safely without OS jetsam evictions while maintaining strong structured JSON fidelity.
+Setting Track A's memory boundary to **`<= 3.5 GB` Peak RSS** (with a **`<= 3.0 GB` sustained efficiency target**) hits the exact hardware inflection point where quantized **3B to 4B class models + grammar-constrained KV cache** fit safely without OS jetsam evictions while sustaining strong structured JSON fidelity across all 6 operating Memory Agents.
 
 | Dimension | Track A: Autonomous On-Phone | Track B: Adaptive Phone + Trusted Computer |
 | :--- | :--- | :--- |
@@ -34,14 +37,14 @@ Raising Track A's memory boundary to **`<= 3.5 GB` Peak RSS** (with a **`<= 3.0 
 | **Cloud Calls Permitted** | Zero (`on_device_only` enforced) | Zero (`on_device_only` + parsed loopback hostname check enforced) |
 | **Memory Budget** | **`<= 3.5 GB` Peak RSS hard ceiling** (`<= 3.0 GB` sustained efficiency target rewarded for 8 GB base phones) | Minimized phone footprint + conservative resident model footprint on paired computer |
 | **Hardware Scope** | Verified on-device run (bonus credit for physical iOS or Android proof) | Paired local execution across phone + trusted desktop/laptop |
-| **Latency Contract** | `T_model` and `T_commit` reported separately (never summed) | `T_model` (including sealed relay round-trip) and `T_commit` reported separately |
+| **Latency Contract** | Per-agent `T_model` and `T_commit` reported separately (never summed) | Per-agent `T_model` (including sealed relay round-trip) and `T_commit` reported separately |
 
 > [!NOTE]
-> **Why `T_model` and `T_commit` are never summed:** `T_model` measures local LLM inference (which scales with parameter count, quantization, and memory bandwidth), whereas `T_commit` measures AES-256-GCM encryption, Wiki supersession, and PKM CAS persistence (which is nearly model-independent). Keeping them separate makes regressions immediately attributable.
+> **Why `T_model` and `T_commit` are never summed:** `T_model` measures local LLM inference across each operating Memory Agent (scaling with parameter count, quantization, and memory bandwidth), whereas `T_commit` measures AES-256-GCM encryption, Wiki supersession, and PKM CAS persistence (nearly model-independent). Keeping them separate makes regressions immediately attributable.
 
 ## 2. Layer-1 Conformance Gates
 
-Efficiency and latency scores count **only** after passing all 12 Layer-1 conformance gates (`hussh-memory conformance`):
+Efficiency and latency scores count **only** after passing all **16 Layer-1 conformance gates** (`hussh-memory conformance`):
 
 | # | Conformance Gate | Verified Invariant |
 | :--- | :--- | :--- |
@@ -57,9 +60,13 @@ Efficiency and latency scores count **only** after passing all 12 Layer-1 confor
 | 10 | `track_b_puppy_relay_security` | Sealed `X25519` round-trip succeeds; replayed frames (`RELAY_REPLAY_DETECTED`) and computer-originated requests (`RELAY_DIRECTION_VIOLATION`) fail closed |
 | 11 | `loopback_only_model_guard` | `127.0.0.1` / `localhost` allowed; spoofed hosts (`127.0.0.1.evil.example`) and cloud endpoints refused |
 | 12 | `non_externalizable_domain_guard` | Sensitive domains (`secrets`, `financial`, `identity`, etc.) are refused from externalizable Wiki/PCHP targets |
+| 13 | `operating_memory_4stage_pipeline` | Full 4-stage `Segmentation -> Intent -> Merge -> Structure` pipeline runs with strict JSON Schemas and isolates `restricted`/`confidential` leaves locally (`exposure_eligibility = False`) |
+| 14 | `memory_ephemeral_and_injection_defense` | Ephemeral live commands, disclaimers, and raw credential lines are blocked from durable memory persistence |
+| 15 | `chat_memory_and_stm_agents` | `agent_chat_memory_manager` (`one.memory.md.v1`) and `agent_chat_stm` (`<= 12,000` chars, exact `cutoff` echo) satisfy schemas and secret hygiene |
+| 16 | `wiki_maintenance_runner_integrity` | `WikiMaintenanceRunner` verifies `HCE1` / `hot.md <= 8,000` lint plus 5-outcome grant-pinned and unpinned cryptographic forget propagation |
 
 > [!TIP]
-> Running `hussh-memory conformance` without `--lmstudio-model` exercises `DeterministicCiDoubleModel` for fast `< 5s` unit plumbing checks (`leaderboard_eligible = false`). Supply `--lmstudio-model <resident-model-id>` to produce a real `leaderboard_eligible = true` telemetry report.
+> Running `hussh-memory conformance` without `--lmstudio-model` exercises `DeterministicCiDoubleModel` for fast `< 5s` CI plumbing checks (`leaderboard_eligible = false`). Supply `--lmstudio-model <resident-model-id>` to produce a real `leaderboard_eligible = true` telemetry report.
 
 ## 3. Layer-2 Blind Review-Queue Judge
 
@@ -85,14 +92,17 @@ To prevent benchmark contamination on this public repository, the organizer blin
 Start **LM Studio** on `http://127.0.0.1:1234/v1` with your resident open-weight model loaded, then run the complete verification loop:
 
 ```bash
-# 1. Layer-1 conformance + split T_model/T_commit + Track A memory budget telemetry
+# 1. Layer-1 16-gate conformance + per-agent T_model/T_commit + Track A memory budget telemetry
 hussh-memory conformance --lmstudio-model google/gemma-4-12b --base-url http://127.0.0.1:1234/v1
 
-# 2. Unhinted Track B Sealed Puppy Relay end-to-end demo + encrypted disk inspection
+# 2. Dedicated 6-agent operating memory benchmark + Wiki Maintenance lint
+hussh-memory agents-bench --lmstudio-model google/gemma-4-12b --base-url http://127.0.0.1:1234/v1
+
+# 3. Unhinted Track B Sealed Puppy Relay end-to-end demo + encrypted disk inspection
 hussh-memory demo --store-dir .local_store/live_demo --lmstudio-model google/gemma-4-12b --track b --unhinted
 hussh-memory inspect --store-dir .local_store/live_demo
 
-# 3. Layer-2 blind review-queue issuance & verdict scoring
+# 4. Layer-2 blind review-queue issuance & verdict scoring
 hussh-memory judge-issue --queue-dir .eval_runs/queue --seal-path .eval_runs/external.seal.json --lmstudio-model google/gemma-4-12b
 hussh-memory judge-score --queue-dir .eval_runs/queue --seal-path .eval_runs/external.seal.json --verdicts .eval_runs/verdicts.jsonl
 ```

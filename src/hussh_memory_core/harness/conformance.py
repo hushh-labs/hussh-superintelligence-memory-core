@@ -369,10 +369,136 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         internal_blocked = exc.code == "PKM_DOMAIN_NON_EXTERNALIZABLE"
     checks["non_externalizable_domain_guard"] = internal_blocked
 
+    # 13: Operating 4-Stage Memory Agent Pipeline (Segmentation -> Intent -> Merge -> Structure & Sensitivity)
+    agent_stage_timings: dict[str, list[float]] = {}
+    pipe_node = PersonalIntelligenceNode(
+        owner_id="owner_agents_01",
+        model=active_model,
+        custody=OwnerKeyCustody(owner_id="owner_agents_01"),
+        store=InMemoryCasStore(),
+    )
+    pipe_res = pipe_node.process_memory_message(
+        message="I am vegetarian.\nMy base salary is 240000 USD per year.",
+        observed_at="2026-12-01T10:00:00+00:00",
+    )
+    for tel in pipe_res.stage_telemetry:
+        agent_stage_timings.setdefault(tel.agent_id, []).append(tel.t_model_ms)
+        t_model_samples.append(tel.t_model_ms)
+        total_tokens += tel.total_tokens
+    t_commit_samples.append(pipe_res.t_commit_ms)
+    semantic_clean = semantic_clean and pipe_res.semantic_boundary_clean
+    committed_outcomes = [o for o in pipe_res.outcomes if o.committed]
+    sensitive_isolated = any(o.local_only_sensitive for o in committed_outcomes)
+    all_4_stages_invoked = {
+        "agent_memory_segmentation",
+        "agent_memory_intent",
+        "agent_memory_merge",
+        "agent_pkm_structure",
+    }.issubset(agent_stage_timings.keys())
+    checks["operating_memory_4stage_pipeline"] = (
+        all_4_stages_invoked and len(committed_outcomes) >= 1 and sensitive_isolated
+    )
+
+    # 14: Ephemeral Command, Disclaimer & Raw Secret Rejection in Operating Pipeline
+    docs_before_ephemeral = len(pipe_node.pkm.list_documents())
+    ephemeral_res = pipe_node.process_memory_message(
+        message="Hello\nSend this to Priya right now.\nAPI key: sk-live-1234567890abcdefghijklmnop",
+        observed_at="2026-12-01T10:05:00+00:00",
+    )
+    for tel in ephemeral_res.stage_telemetry:
+        agent_stage_timings.setdefault(tel.agent_id, []).append(tel.t_model_ms)
+        t_model_samples.append(tel.t_model_ms)
+        total_tokens += tel.total_tokens
+    docs_after_ephemeral = len(pipe_node.pkm.list_documents())
+    no_secret_in_segments = all(
+        "sk-live-1234567890abcdefghijklmnop" not in s.source_text
+        for s in ephemeral_res.segmentation.segments
+    )
+    checks["memory_ephemeral_and_injection_defense"] = (
+        no_secret_in_segments and docs_after_ephemeral == docs_before_ephemeral
+    )
+
+    # 15: Chat Memory Manager (`one.memory.md.v1`) & Short-Term Conversation Summarizer (`chat_stm`)
+    chat_prop, chat_tel = pipe_node.memory_agents.consolidate_chat_memory(
+        current_markdown="# Owner Memory\n- Based in Bengaluru.",
+        new_messages=[
+            {"role": "user", "content": "I prefer aisle seats on international flights."},
+            {"role": "assistant", "content": "Noted, I saved that for you."},
+        ],
+        target_tokens=1024,
+    )
+    stm_prop, stm_tel = pipe_node.memory_agents.summarize_short_term(
+        previous_summary="Owner is setting up local model benchmarks.",
+        messages=[{"role": "user", "content": "Keep the phone cap at 3.5 GB with a 3.0 GB target."}],
+        cutoff="msg_cutoff_042",
+    )
+    for tel in (chat_tel, stm_tel):
+        agent_stage_timings.setdefault(tel.agent_id, []).append(tel.t_model_ms)
+        t_model_samples.append(tel.t_model_ms)
+        total_tokens += tel.total_tokens
+    checks["chat_memory_and_stm_agents"] = (
+        bool(chat_prop.markdown.strip())
+        and stm_prop.cutoff == "msg_cutoff_042"
+        and 0 < len(stm_prop.summary) <= 12000
+    )
+
+    # 16: Continuous Wiki Maintenance Runner (Lint + 5-Outcome Grant-Pinned & Unpinned Forget Propagation)
+    maint_report = pipe_node.maintenance.run_maintenance_lint()
+    maint_blob = pipe_node.blobs.put_blob(
+        origin="files",
+        filename="temp_maint_note.txt",
+        payload="Temporary hotel confirmation code 9912.",
+        media_type="text/plain",
+    )
+    maint_src = WikiSourceRef(
+        source_id=mint_prefixed_id("wsr", b"maint-hotel"),
+        kind="blob_object",
+        ref_id=maint_blob.blob_id,
+        observed_at="2026-12-01T10:10:00+00:00",
+    )
+    m_rev, m_claim, _ = pipe_node.wiki.upsert_claim(
+        folder="travel",
+        title="Travel Notes",
+        topic_key="temp_hotel_code",
+        statement="Temporary hotel confirmation code 9912.",
+        sources=(maint_src,),
+        structured_value="9912",
+        target_domain="travel",
+        target_item_path="bookings.temp_hotel_code",
+    )
+    pipe_node.pkm.project_wiki_claim(page_id=m_rev.page_id, page_revision=m_rev.revision, claim=m_claim)
+    pinned_res = pipe_node.maintenance.propagate_forget(
+        page_id=m_rev.page_id,
+        claim_id=m_claim.claim_id,
+        pinned_domains=frozenset({"travel"}),
+    )
+    unpinned_res = pipe_node.maintenance.propagate_forget(
+        blob_id=maint_blob.blob_id,
+        page_id=m_rev.page_id,
+        claim_id=m_claim.claim_id,
+        pinned_domains=frozenset({"travel"}),
+        force_unpin=True,
+    )
+    checks["wiki_maintenance_runner_integrity"] = (
+        maint_report.all_objects_hce1
+        and maint_report.hot_digest_within_cap
+        and pinned_res.grant_pinned
+        and "grant_pinned_protected" in pinned_res.outcomes
+        and "shredded_blob" in unpinned_res.outcomes
+        and "tombstoned_claim" in unpinned_res.outcomes
+        and "stale_pkm_projection" in unpinned_res.outcomes
+    )
+
     all_passed = all(checks.values()) and semantic_clean
     peak_rss_mb = current_peak_rss_mb()
+    per_agent_p50_ms = {
+        aid: round(statistics.median(samples), 3)
+        for aid, samples in sorted(agent_stage_timings.items())
+    }
     return {
         "all_conformance_checks_passed": all_passed,
+        "gates_passed": sum(1 for v in checks.values() if v),
+        "gates_total": len(checks),
         "checks": checks,
         "telemetry": {
             "model_id": active_model.model_id,
@@ -380,6 +506,7 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
             "semantic_boundary_clean": semantic_clean,
             "t_model_p50_ms": round(statistics.median(t_model_samples), 3),
             "t_commit_p50_ms": round(statistics.median(t_commit_samples), 3),
+            "operating_agents_t_model_p50_ms": per_agent_p50_ms,
             "total_tokens": total_tokens,
             "peak_rss_mb": peak_rss_mb,
             "track_a_memory_budget": {

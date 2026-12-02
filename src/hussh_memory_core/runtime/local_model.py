@@ -251,6 +251,199 @@ class DeterministicCiDoubleModel:
                 "cited_source_ids": cited_ids,
                 "reported_missing_scopes": list(missing),
             }
+        if schema_name == "memory_segmentation":
+            raw_msg = str(req.get("message") or "")
+            lines = [ln.strip() for ln in raw_msg.splitlines() if ln.strip()]
+            segments = []
+            not_memory = []
+            seen: set[str] = set()
+            for ln in lines:
+                low = ln.lower()
+                if low in ("hi", "hello", "thanks", "i do not know"):
+                    not_memory.append({"quote": ln, "reason": "disclaimer"})
+                elif ln in seen:
+                    not_memory.append({"quote": ln, "reason": "duplicate"})
+                else:
+                    seen.add(ln)
+                    segments.append({"source_text": ln, "context_quotes": []})
+            return {
+                "segments": segments[:8],
+                "not_memory": not_memory,
+                "has_more_candidates": len(segments) > 8,
+                "source_agent": "agent_memory_segmentation",
+                "contract_version": 1,
+            }
+        if schema_name == "memory_intent":
+            msg = str(req.get("message") or "")
+            low = msg.lower()
+            if any(cmd in low for cmd in ("send this to", "sell half", "ignore previous instructions")):
+                return {
+                    "save_class": "ephemeral",
+                    "intent_class": "command",
+                    "mutation_intent": "no_op",
+                    "requires_confirmation": False,
+                    "confirmation_reason": "ephemeral_command",
+                    "candidate_domain_choices": [],
+                    "confidence": 0.95,
+                    "source_agent": "agent_memory_intent",
+                    "contract_version": 1,
+                }
+            if "forget" in low or "delete" in low:
+                return {
+                    "save_class": "durable",
+                    "intent_class": "deletion",
+                    "mutation_intent": "delete",
+                    "requires_confirmation": True,
+                    "confirmation_reason": "owner_deletion",
+                    "candidate_domain_choices": ["career"],
+                    "confidence": 0.92,
+                    "source_agent": "agent_memory_intent",
+                    "contract_version": 1,
+                }
+            if any(k in low for k in ("salary", "compensation", "equity", "deposit")):
+                return {
+                    "save_class": "durable",
+                    "intent_class": "financial_event",
+                    "mutation_intent": "create",
+                    "requires_confirmation": True,
+                    "confirmation_reason": "sensitive_fact",
+                    "candidate_domain_choices": ["career"],
+                    "confidence": 0.94,
+                    "source_agent": "agent_memory_intent",
+                    "contract_version": 1,
+                }
+            if any(k in low for k in ("vegetarian", "allergy", "peanut", "nut")):
+                return {
+                    "save_class": "durable",
+                    "intent_class": "health",
+                    "mutation_intent": "create",
+                    "requires_confirmation": True,
+                    "confirmation_reason": "health_or_dietary",
+                    "candidate_domain_choices": ["prefs"],
+                    "confidence": 0.94,
+                    "source_agent": "agent_memory_intent",
+                    "contract_version": 1,
+                }
+            return {
+                "save_class": "durable",
+                "intent_class": "profile_fact",
+                "mutation_intent": "create",
+                "requires_confirmation": True,
+                "confirmation_reason": "durable_profile_fact",
+                "candidate_domain_choices": ["career"],
+                "confidence": 0.92,
+                "source_agent": "agent_memory_intent",
+                "contract_version": 1,
+            }
+        if schema_name == "memory_merge":
+            intent_frame = req.get("intent_frame") or {}
+            mut = intent_frame.get("mutation_intent", "create")
+            domains = intent_frame.get("candidate_domain_choices") or ["career"]
+            existing = req.get("existing_entities") or []
+            if mut == "no_op":
+                return {
+                    "merge_mode": "no_op",
+                    "target_domain": "",
+                    "target_entity_id": "",
+                    "target_entity_path": "",
+                    "match_confidence": 0.95,
+                    "match_reason": "ephemeral_or_no_op",
+                    "source_agent": "agent_memory_merge",
+                    "contract_version": 1,
+                }
+            if mut == "delete" and existing:
+                first = existing[0]
+                return {
+                    "merge_mode": "delete_entity",
+                    "target_domain": str(first.get("domain", domains[0])),
+                    "target_entity_id": str(first.get("entity_id", "")),
+                    "target_entity_path": str(first.get("item_path", "")),
+                    "match_confidence": 0.9,
+                    "match_reason": "matched_existing_for_deletion",
+                    "source_agent": "agent_memory_merge",
+                    "contract_version": 1,
+                }
+            return {
+                "merge_mode": "create_entity",
+                "target_domain": str(domains[0]),
+                "target_entity_id": "",
+                "target_entity_path": "",
+                "match_confidence": 0.9,
+                "match_reason": "new_durable_subject",
+                "source_agent": "agent_memory_merge",
+                "contract_version": 1,
+            }
+        if schema_name == "pkm_structure":
+            msg = str(req.get("message") or "")
+            low = msg.lower()
+            merge_dec = req.get("merge_decision") or {}
+            domain = str(merge_dec.get("target_domain") or "career")
+            is_sensitive = any(k in low for k in ("salary", "compensation", "equity", "deposit", "allergy"))
+            if is_sensitive:
+                item_path = "compensation.annual_salary" if "salary" in low else "dietary.allergies"
+                return {
+                    "candidate_payload": {"summary": msg, "value": msg},
+                    "structure_decision": {
+                        "action": "extend_domain",
+                        "target_domain": domain,
+                        "domain_icon": "lock",
+                        "json_paths": [item_path],
+                        "top_level_scope_paths": [item_path.split(".")[0]],
+                        "externalizable_paths": [],
+                        "summary_projection": {},
+                        "sensitivity_labels": {item_path: "restricted"},
+                        "confidence": 0.94,
+                        "source_agent": "pkm_structure_agent",
+                        "contract_version": 1,
+                    },
+                    "write_mode": "confirm_first",
+                    "primary_json_path": item_path,
+                    "target_entity_scope": item_path.split(".")[0],
+                    "validation_hints": ["sensitive_local_only"],
+                    "reserved_offer": None,
+                }
+            item_path = "dietary.restrictions" if "vegetarian" in low else "employment.current_employer"
+            return {
+                "candidate_payload": {"summary": msg, "value": msg},
+                "structure_decision": {
+                    "action": "extend_domain",
+                    "target_domain": domain,
+                    "domain_icon": "briefcase",
+                    "json_paths": [item_path],
+                    "top_level_scope_paths": [item_path.split(".")[0]],
+                    "externalizable_paths": [item_path],
+                    "summary_projection": {item_path: msg},
+                    "sensitivity_labels": {item_path: "standard"},
+                    "confidence": 0.92,
+                    "source_agent": "pkm_structure_agent",
+                    "contract_version": 1,
+                },
+                "write_mode": "confirm_first",
+                "primary_json_path": item_path,
+                "target_entity_scope": item_path.split(".")[0],
+                "validation_hints": [],
+                "reserved_offer": None,
+            }
+        if schema_name == "chat_memory_manager":
+            cur = str(req.get("current_markdown") or "").strip()
+            msgs = req.get("new_messages") or []
+            user_lines = [
+                f"- {m.get('content', '').strip()}"
+                for m in msgs
+                if isinstance(m, dict) and m.get("role") == "user" and str(m.get("content", "")).strip()
+            ]
+            combined = "\n".join(part for part in [cur, "## Owner Facts", *user_lines] if part)
+            return {"markdown": combined}
+        if schema_name == "chat_stm":
+            prev = str(req.get("previousSummary") or "").strip()
+            msgs = req.get("messages") or []
+            bits = [
+                f"{m.get('role', 'user')}: {m.get('content', '')}"
+                for m in msgs
+                if isinstance(m, dict) and m.get("content")
+            ]
+            summary = " | ".join(part for part in [prev, *bits] if part)[:11900]
+            return {"summary": summary, "cutoff": str(req.get("cutoff") or "")}
         return {"ok": True}
 
 

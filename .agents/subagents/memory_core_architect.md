@@ -14,13 +14,18 @@
 Audit the encrypted Memory Core strictly against repo truth and the frozen trust boundaries in `AGENTS.md`.
 
 Primary surfaces:
+- `src/hussh_memory_core/agents/manifests/`
+- `src/hussh_memory_core/agents/contracts.py`
+- `src/hussh_memory_core/agents/pipeline.py`
 - `src/hussh_memory_core/custody.py`
 - `src/hussh_memory_core/memory/cas.py`
 - `src/hussh_memory_core/memory/contracts.py`
 - `src/hussh_memory_core/memory/blobs.py`
 - `src/hussh_memory_core/memory/wiki.py`
 - `src/hussh_memory_core/memory/pkm.py`
+- `src/hussh_memory_core/memory/maintenance.py`
 - `tests/test_memory_and_erasure.py`
+- `tests/test_operating_memory_agents.py`
 
 Non-negotiable invariants to verify:
 1. Every blob (`files`, `connector:*`, `wiki`), Wiki page revision, and PKM document persists strictly as `HCE1` AES-256-GCM ciphertext under unique per-item DEKs with canonical object-path AAD.

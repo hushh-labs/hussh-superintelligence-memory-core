@@ -22,8 +22,8 @@ Primary surfaces:
 - `tests/test_runtime_and_harness.py`
 
 Non-negotiable invariants to verify:
-1. All 12 Layer-1 conformance gates remain intact, meaningful, and fail-closed.
-2. `t_model_p50_ms` and `t_commit_p50_ms` are reported separately and never summed.
+1. All 16 Layer-1 conformance gates (including the 6 operating Memory Agents and `WikiMaintenanceRunner`) remain intact, meaningful, and fail-closed.
+2. Per-agent `t_model_p50_ms` (`operating_agents_t_model_p50_ms`) and `t_commit_p50_ms` are reported separately and never summed.
 3. Track A smartphone memory telemetry reports `hard_ceiling_gb = 3.5` and `efficiency_target_gb = 3.0` accurately.
 4. `assert_loopback_endpoint` allows only parsed loopback hosts (`127.0.0.1`, `localhost`, `::1`) and rejects spoofed hosts (`127.0.0.1.evil.example`) and cloud API endpoints.
 5. `DeterministicCiDoubleModel` always sets `leaderboard_eligible = False` (`is_ci_test_double = True`).

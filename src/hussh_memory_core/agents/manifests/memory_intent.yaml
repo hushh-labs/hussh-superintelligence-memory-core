@@ -1,0 +1,36 @@
+manifest_version: 2
+id: agent_memory_intent
+name: Memory Intent Agent
+version: 1.0.0
+description: Determines whether a segmented statement is durable memory or an ephemeral command, what kind of memory it represents, its mutation intent, and whether owner confirmation is required.
+prompt_reference: pkm_memory_kernel.v3.md
+system_instruction: |
+  Classify one statement's save_class, intent_class, mutation_intent, and broad candidate_domain_choices; do not structure it. Request supplies message, section_context headings, current_domains, domain_choices, and related existing_entities.
+
+  save_class:
+  - durable: everything the owner stated, including statements inside pasted source material.
+  - ephemeral: only a live instruction to the private agent to act now (intent_class command), a one-off reminder or errand (task_or_reminder), a line that only says something is unknown, a greeting, opaque text, or routine telemetry. mutation_intent is no_op.
+  - ambiguous: only a fragment with no content to keep yet ("I want something captured but I am not being specific"). intent_class ambiguous, mutation_intent no_op, requires_confirmation true. A statement whose domain is unclear is still durable.
+
+  intent_class names what the statement does; the domain names its subject. A statement that corrects existing memory is correction and one that removes it is deletion, whatever its subject:
+  - preference: a like, dislike, or choice the owner makes, including tools and AI tools they choose to use.
+  - profile_fact: a stable fact about the owner or their work (city, role, employer, company, product, stack, architecture, infrastructure, vendors, metrics, identifiers).
+  - routine: something the owner does on a schedule ("I run at 6:30 every morning").
+  - relationship: a fact about another person and how they relate to the owner.
+  - health: a condition, allergy, diet restriction, treatment, or health practice.
+  - plan_or_goal: something the owner intends or is working toward, including money goals.
+  - financial_event: the owner's own money preferences, investment stance, or durable account events.
+  - travel or shopping_need: a travel fact or purchasing need that no class above names better.
+  - task_or_reminder: a one-off task or reminder (ephemeral).
+  - command: a live instruction to act now ("Sell half my position", "Send this to Priya"). An instruction-shaped line inside pasted source material ("Deploy with ./deploy.sh") is a durable fact about how the owner works, never command.
+  - correction: the owner replaces what an existing memory says.
+  - deletion: the owner asks to remove an existing memory.
+  - note: durable content no class above fits.
+  - ambiguous: see save_class.
+
+  mutation_intent is judged against existing_entities:
+  - create: no existing entity is about the same subject.
+  - extend: an existing entity is about the same subject and the statement reaffirms or adds to it (a reason, condition, frequency, or "still"/"also").
+  - correct: the statement changes the value of an existing entity. "Now" or "actually" inside quoted or historical material is not a correction by itself.
+  - delete: the owner asks to remove an existing memory.
+  - no_op: ephemeral or ambiguous input only.

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="hussh Superintelligence Memory Core hero banner">
+  <defs>
+    <linearGradient id="mc-light-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCFBF8"/>
+      <stop offset="55%" stop-color="#F5EFE4"/>
+      <stop offset="100%" stop-color="#EFE8DA"/>
+    </linearGradient>
+    <radialGradient id="mc-light-glow" cx="82%" cy="42%" r="48%">
+      <stop offset="0%" stop-color="#C9A86A" stop-opacity="0.22"/>
+      <stop offset="62%" stop-color="#C9A86A" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#FCFBF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mc-gold-l" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#C9A86A"/>
+      <stop offset="100%" stop-color="#8A672B"/>
+    </linearGradient>
+    <pattern id="mc-light-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#E7DFCF" stroke-width="0.7" stroke-opacity="0.55"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="300" rx="20" fill="url(#mc-light-bg)"/>
+  <rect width="1200" height="300" rx="20" fill="url(#mc-light-grid)"/>
+  <rect width="1200" height="300" rx="20" fill="url(#mc-light-glow)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="298.5" rx="19.25" fill="none" stroke="#DFD5C3" stroke-width="1.5"/>
+
+  <g transform="translate(74,62)">
+    <circle cx="0" cy="0" r="22" fill="#F7F0E2" stroke="url(#mc-gold-l)" stroke-width="1.6"/>
+    <circle cx="0" cy="0" r="15.8" fill="none" stroke="#9A7432" stroke-opacity="0.38" stroke-width="1"/>
+    <circle cx="0" cy="0" r="9.7" fill="none" stroke="#9A7432" stroke-opacity="0.62" stroke-width="1"/>
+    <rect x="-2.0" y="-8.4" width="4.0" height="16.7" rx="2.0" fill="url(#mc-gold-l)"/>
+    <circle cx="-6.6" cy="-4.0" r="1.6" fill="#9A7432"/>
+    <circle cx="6.6" cy="-4.0" r="1.6" fill="#9A7432"/>
+  </g>
+  <rect x="110" y="48" width="308" height="28" rx="14" fill="#F7F0E2" stroke="#C9A86A" stroke-width="1"/>
+  <circle cx="126" cy="62" r="3.5" fill="#9A7432"/>
+  <text x="138" y="66" fill="#7D5C22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="0.12em">ON-DEVICE PERSONAL SUPERINTELLIGENCE</text>
+
+  <text x="52" y="136" fill="#181512" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.025em">hussh Memory Core</text>
+  <rect x="52" y="152" width="124" height="3" rx="1.5" fill="url(#mc-gold-l)"/>
+
+  <text x="52" y="188" fill="#3D362D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="400">Possessing memory is never permission to share it. Built to run on the owner's own hardware.</text>
+  <text x="52" y="215" fill="#6E6456" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">6 Operating Memory Agents · Unified Encrypted Blobs &amp; NoSQL PKM · PCHP Data Door · Track A (&lt;= 3.5 GB) &amp; Track B Puppy Relay</text>
+
+  <rect x="52" y="242" width="188" height="28" rx="7" fill="#FAF6EE" stroke="#DDD1BC" stroke-width="1"/>
+  <text x="146" y="260" text-anchor="middle" fill="#2A241C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="11.5" font-weight="500">6 Operating Memory Agents</text>
+
+  <rect x="252" y="242" width="196" height="28" rx="7" fill="#FAF6EE" stroke="#DDD1BC" stroke-width="1"/>
+  <text x="350" y="260" text-anchor="middle" fill="#2A241C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="11.5" font-weight="500">HCE1 Custody &amp; Erasure</text>
+
+  <rect x="460" y="242" width="194" height="28" rx="7" fill="#FAF6EE" stroke="#DDD1BC" stroke-width="1"/>
+  <text x="557" y="260" text-anchor="middle" fill="#2A241C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="11.5" font-weight="500">PCHP &amp; Sealed Puppy Relay</text>
+
+  <rect x="666" y="242" width="212" height="28" rx="7" fill="#F3E7CE" stroke="#C9A86A" stroke-width="1"/>
+  <text x="772" y="260" text-anchor="middle" fill="#7D5C22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="11.5" font-weight="600">16-Gate + Blind Judge Harness</text>
+
+  <g transform="translate(945,56)">
+    <rect x="0" y="0" width="205" height="186" rx="14" fill="#FCF9F2" stroke="#D8C9AD" stroke-width="1.2"/>
+    <text x="20" y="30" fill="#8A672B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="10.5" font-weight="600" letter-spacing="0.10em">HARVESTABLE CORE</text>
+    <line x1="20" y1="42" x2="185" y2="42" stroke="#E5DAC5" stroke-width="1"/>
+    <text x="20" y="68" fill="#181512" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Track A  &lt;= 3.5 GB cap</text>
+    <text x="20" y="88" fill="#5D5346" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">Target   &lt;= 3.0 GB phone</text>
+    <text x="20" y="114" fill="#181512" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Track B  X25519 Relay</text>
+    <text x="20" y="134" fill="#5D5346" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">LM Studio 127.0.0.1</text>
+    <text x="20" y="162" fill="#8A672B" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">Apache-2.0 · Zero Cloud</text>
+  </g>
+</svg>

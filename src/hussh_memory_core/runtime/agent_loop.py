@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from ..agents import MemoryPipelineTurnResult, OperatingMemoryAgentPipeline
 from ..custody import OwnerKeyCustody
 from ..memory import (
     CasObjectStore,
@@ -18,6 +19,7 @@ from ..memory import (
     EncryptedWikiLibrary,
     InMemoryCasStore,
     WikiClaim,
+    WikiMaintenanceRunner,
     WikiPageRevision,
     WikiProjectionReceipt,
     WikiSourceRef,
@@ -182,8 +184,34 @@ class PersonalIntelligenceNode:
         self.wiki = EncryptedWikiLibrary(custody=self.custody, store=self.store, blob_store=self.blobs)
         self.pkm = EncryptedPkmStore(custody=self.custody, store=self.store)
         self.pkm.attach_wiki_invalidation(self.wiki)
+        self.maintenance = WikiMaintenanceRunner(
+            store=self.store,
+            blobs=self.blobs,
+            wiki=self.wiki,
+            pkm=self.pkm,
+        )
         self.data_door = PchpDataDoor(custody=self.custody, wiki=self.wiki, pkm=self.pkm)
         self.model = model
+        self.memory_agents = OperatingMemoryAgentPipeline(model=model)
+
+    def process_memory_message(
+        self,
+        *,
+        message: str,
+        observed_at: str = "2026-12-01T00:00:00+00:00",
+        origin: str = "files",
+        filename: str = "owner_turn.txt",
+        reserved_branches: tuple[tuple[str, str], ...] = (),
+    ) -> MemoryPipelineTurnResult:
+        """Execute the full 4-stage operating Memory Agent pipeline on an owner message."""
+        return self.memory_agents.process_owner_message(
+            message=message,
+            node=self,
+            observed_at=observed_at,
+            origin=origin,
+            filename=filename,
+            reserved_branches=reserved_branches,
+        )
 
     def capture_memory_turn(
         self,

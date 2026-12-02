@@ -6,6 +6,7 @@
 
 - [README.md](README.md): Overview, Mermaid system architecture, 3-command quickstart, and Track A / Track B summary.
 - [docs/README.md](docs/README.md): Role-based documentation hub and source layout map.
+- [docs/memory-agents.md](docs/memory-agents.md): 6 operating Memory Agents (`agent_memory_segmentation`, `agent_memory_intent`, `agent_memory_merge`, `agent_pkm_structure`, `agent_chat_memory_manager`, `agent_chat_stm`) over shared Kernel v3, `WikiMaintenanceRunner` 5-outcome forget propagation, and `agents-bench`.
 - [docs/memory-and-blobs.md](docs/memory-and-blobs.md): Unified Encrypted Blob Store (`files`, `connector:*`, `wiki`), `HCE1` custody, Personal Wiki Autowriter supersession, cryptographic erasure (`forget`), and schema-flexible NoSQL PKM safety fences.
 - [docs/pchp-and-puppy-relay.md](docs/pchp-and-puppy-relay.md): PCHP Data Door four primitives (`CRT`, `HFG:` `DAT`, `SealedEnvelope`, `HashChainedTransparencyLog`), fail-closed scope tiers, pairwise subject pseudonyms, and Track B `X25519` Sealed Puppy Relay wire contract.
 - [docs/harness-and-tracks.md](docs/harness-and-tracks.md): Two-layer evaluation harness, Track A (`<= 3.5 GB` hard cap / `<= 3.0 GB` efficiency target) and Track B hardware topology, 12 Layer-1 conformance gates, split `T_model` / `T_commit` metrics, Layer-2 blind review-queue judge, CLI workflow, and pre-registered holdout SHA-256 commitment.
@@ -19,8 +20,9 @@
 
 ## Source Modules
 
+- [src/hussh_memory_core/agents/](src/hussh_memory_core/agents/): `manifests/` (`pkm_memory_kernel.v3.md` + 6 operating YAML manifests), `contracts.py` (`MemoryPipelinePort`, typed Pydantic models & JSON Schemas), and `pipeline.py` (`OperatingMemoryAgentPipeline`).
 - [src/hussh_memory_core/custody.py](src/hussh_memory_core/custody.py): Per-item HKDF-SHA256 + AES-256-GCM envelope custody (`HCE1`) and O(1) DEK shredding.
-- [src/hussh_memory_core/memory/](src/hussh_memory_core/memory/): `cas.py`, `contracts.py`, `blobs.py`, `wiki.py`, and `pkm.py`.
+- [src/hussh_memory_core/memory/](src/hussh_memory_core/memory/): `cas.py`, `contracts.py`, `blobs.py`, `wiki.py`, `pkm.py`, and `maintenance.py` (`WikiMaintenanceRunner`).
 - [src/hussh_memory_core/pchp/](src/hussh_memory_core/pchp/): `scope_registry.py`, `ledger.py`, `data_door.py`, and `puppy_relay.py`.
 - [src/hussh_memory_core/runtime/](src/hussh_memory_core/runtime/): `local_model.py` (`LmStudioLoopbackModel` + optional Google ADK `BaseLlm` bridge) and `agent_loop.py`.
 - [src/hussh_memory_core/harness/](src/hussh_memory_core/harness/): `conformance.py` and `blind_judge.py`.

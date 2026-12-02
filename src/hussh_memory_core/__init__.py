@@ -1,6 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
 """hussh Personal Superintelligence Memory Core: Encrypted Memory, PCHP Data Door, Puppy Relay & Harness."""
 
+from .agents import (
+    OPERATING_MEMORY_AGENT_IDS,
+    AgentManifest,
+    AgentStageTelemetry,
+    ChatMemoryProposal,
+    IntentOutput,
+    MemoryPipelinePort,
+    MemoryPipelineTurnResult,
+    MergeOutput,
+    OperatingMemoryAgentPipeline,
+    PkmStructureOutput,
+    SegmentationOutput,
+    ShortTermSummary,
+    list_agent_manifests,
+    load_agent_manifest,
+    load_memory_kernel,
+)
 from .custody import CustodyRefused, OwnerKeyCustody
 from .harness import (
     CandidateQueueItem,

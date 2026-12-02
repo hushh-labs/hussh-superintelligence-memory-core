@@ -16,10 +16,12 @@ Audit all public Markdown documentation in `hussh-superintelligence-memory-core`
 Primary surfaces:
 - `README.md`
 - `docs/README.md`
+- `docs/memory-agents.md`
 - `docs/memory-and-blobs.md`
 - `docs/pchp-and-puppy-relay.md`
 - `docs/harness-and-tracks.md`
 - `docs/extension-guide.md`
+- `docs/assets/brand/*.svg`
 - `datasets/public_dev/README.md`
 - `llms.txt`
 

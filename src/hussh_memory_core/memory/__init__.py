@@ -16,6 +16,13 @@ from .contracts import (
     mint_prefixed_id,
     strip_secret_spans,
 )
+from .maintenance import (
+    ForgetOutcomeCode,
+    ForgetPropagationResult,
+    MaintenanceReport,
+    WikiMaintenanceRunner,
+    normalize_statement_fingerprint,
+)
 from .pkm import EncryptedPkmStore, PkmDocument
 from .wiki import EncryptedWikiLibrary, WikiPageRevision, render_wiki_page_markdown
 
@@ -28,7 +35,10 @@ __all__ = [
     "EncryptedPkmStore",
     "EncryptedWikiLibrary",
     "FileSystemCasStore",
+    "ForgetOutcomeCode",
+    "ForgetPropagationResult",
     "InMemoryCasStore",
+    "MaintenanceReport",
     "MemoryRefused",
     "NON_EXTERNALIZABLE_DOMAINS",
     "NON_REQUESTABLE_PROJECTION_STATES",
@@ -37,12 +47,14 @@ __all__ = [
     "WIKI_HOT_MAX_CHARS",
     "WIKI_RETRIEVED_MAX_CHARS",
     "WikiClaim",
+    "WikiMaintenanceRunner",
     "WikiPageRevision",
     "WikiProjectionReceipt",
     "WikiSourceRef",
     "WikiTombstone",
     "extract_blob_text_and_rows",
     "mint_prefixed_id",
+    "normalize_statement_fingerprint",
     "render_wiki_page_markdown",
     "strip_secret_spans",
 ]
