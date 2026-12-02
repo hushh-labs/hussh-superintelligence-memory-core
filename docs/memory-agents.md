@@ -2,20 +2,22 @@
 
 [Documentation Hub](README.md) · [Repository Root](../README.md) · [Previous: Memory & Unified Blobs](memory-and-blobs.md) · [Next: PCHP & Sealed Puppy Relay](pchp-and-puppy-relay.md)
 
-Encrypted storage alone does not make a personal agent intelligent. Keeping personal memory clean, accurate, sensitivity-segregated, and contradiction-free over months of unstructured owner messages and documents requires dedicated **operating Memory Agents** that continuously curate and maintain the store.
+**Status:** `Live` · **Intent:** Explanation + Reference
 
-**hussh Superintelligence Memory Core** replicates the exact **6-agent operating Memory Suite** and **Continuous Wiki Maintenance Runner** used in production, cleanly abstracted onto `LocalModelPort` and the **PCHP** consent boundary so any local model, LoRA adapter, quantized checkpoint, or decoding breakthrough discovered here drops straight back into production with zero ground-up rewrite.
+Encrypted storage alone does not make a personal agent intelligent. Keeping personal information clean, accurate, sensitivity-segregated, and contradiction-free over months of unstructured owner messages and documents requires dedicated **operating memory agents** that continuously curate and maintain the store.
+
+**hussh Superintelligence Memory Core** replicates the exact **6-agent operating memory suite** and **Continuous Wiki Maintenance Runner** operated inside [hussh One](https://github.com/hushh-labs/hushh-research), cleanly abstracted onto `LocalModelPort` and the **PCHP** consent boundary so any local model, LoRA adapter, quantized checkpoint, or decoding breakthrough discovered here drops straight back into production with zero ground-up rewrite.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/memory-agent-pipeline-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/brand/memory-agent-pipeline-light.svg" />
-    <img alt="hussh 6 Operating Memory Agents and sensitivity segregation pipeline" src="assets/brand/memory-agent-pipeline-light.svg" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/memory-architecture-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/memory-architecture-light.png" />
+    <img alt="hussh 6 operating memory agents and sensitivity segregation pipeline" src="assets/brand/memory-architecture-light.png" width="100%" />
   </picture>
 </p>
 
 > [!IMPORTANT]
-> **Possessing Memory Is Not Permission to Share It:** Every operating Memory Agent inherits the shared **PKM Memory Kernel v3** (`src/hussh_memory_core/agents/manifests/pkm_memory_kernel.v3.md`). Sensitive facts (compensation, equity, health, immigration, housing deposits) are remembered fully encrypted for the owner, tagged `restricted` or `confidential`, and held strictly local-only (`exposure_eligibility = False`) unless explicitly authorized through a PCHP consent handshake.
+> **Possessing Memory Is Not Permission to Share It:** Every operating memory agent inherits the shared **PKM Memory Kernel v3** (`src/hussh_memory_core/agents/manifests/pkm_memory_kernel.v3.md`). Sensitive facts (compensation, equity, health, immigration, housing deposits) are remembered fully encrypted for the owner, tagged `restricted` or `confidential`, and held strictly local-only (`exposure_eligibility = False`) unless explicitly authorized through a PCHP consent handshake.
 
 ## 1. The 6 Operating Memory Agents (1-to-1 Contract Compatibility)
 
@@ -36,7 +38,7 @@ Alongside the 6 model-backed agents, `src/hussh_memory_core/memory/maintenance.p
 
 1. **Ciphertext & Digest Lint (`run_maintenance_lint`):** Verifies that 100% of stored CAS objects begin with `HCE1`, enforces the `hot.md <= 8,000` character budget, detects normalized statement-fingerprint duplicates across Wiki pages, and reports stale or `private_candidate` PKM counts.
 2. **5-Outcome Cryptographic `forget` Propagation (`propagate_forget`):** Coordinates erasure across blobs, Wiki claims, and PKM projections while protecting active grant-pinned domains unless explicitly unpinned:
-   - `shredded_blob` (per-item DEK shredded and ciphertext deleted)
+   - `shredded_blob` (per-item encryption key shredded and ciphertext deleted)
    - `tombstoned_claim` (`wtb_*` tombstone written to the Wiki page)
    - `stale_pkm_projection` (downstream PKM document automatically marked `stale`, `exposure_eligibility = False`)
    - `grant_pinned_protected` (preserved when pinned by an active consent grant unless `force_unpin=True`)

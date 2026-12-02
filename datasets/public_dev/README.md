@@ -2,6 +2,8 @@
 
 [Repository Root](../../README.md) · [Documentation Hub](../../docs/README.md)
 
+**Status:** `Live` · **Intent:** Reference
+
 Synthetic fictional profiles supplied for local development, end-to-end demos, conformance testing, and Track A / Track B benchmarking. Zero real personal records or live credentials exist anywhere in this directory.
 
 ## Included Fixtures

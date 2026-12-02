@@ -61,8 +61,11 @@ jobs:
               for e in errors:
                   print("ERROR:", e, file=sys.stderr)
               sys.exit(1)
-          print("All license, leak, and documentation hygiene checks passed.")
+          print("All license and holdout leak checks passed.")
           PY
+
+      - name: Run hussh brand, information vocabulary, and 2x Retina asset gate
+        run: python3 scripts/verify_doc_brand.py
 
       - name: Run unit and security negative-control tests
         run: pytest -v

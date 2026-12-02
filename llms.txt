@@ -1,30 +1,37 @@
 # hussh Superintelligence Memory Core
 
-> Zero-bloat Apache-2.0 Python core for On-Device Personal Superintelligence: unified encrypted Blob Objects, Personal Wiki Autowriter, schema-flexible NoSQL PKM Document Store, channel-agnostic PCHP Data Door (CRT, HFG: DAT, Sealed Envelope, Hash-Chained Transparency Log), Track B Sealed Puppy Relay (X25519 + AES-256-GCM), loopback-only LM Studio runtime port, Track A smartphone memory budget (<= 3.5 GB hard ceiling, <= 3.0 GB efficiency target), and two-layer conformance + blind evaluation harness.
+> Zero-bloat Apache-2.0 Python core for On-Device Personal Superintelligence: 6 operating memory agents over shared PKM Memory Kernel v3, unified encrypted Blob Objects, Personal Wiki Autowriter and Maintenance Runner, schema-flexible NoSQL PKM Document Store, channel-agnostic PCHP Information Door (`CRT`, `HFG:` Information Access Token, Sealed Envelope, Hash-Chained Transparency Log), Track B Sealed Puppy Relay (`X25519 + AES-256-GCM`), loopback-only LM Studio runtime port, Track A smartphone memory budget (`<= 3.5 GB` hard ceiling, `<= 3.0 GB` efficiency target), and two-layer 16-gate conformance + blind evaluation harness.
+
+## Ecosystem Surfaces
+
+- [hussh One Monorepo](https://github.com/hushh-labs/hushh-research): Flagship Personal Information Agent platform across Web, iOS, Android, GKE Confidential Sandbox, BYOC, and Local Puppy.
+- [hussh Platform](https://www.hussh.si): Canonical public product and trust platform.
+- [hussh Wiki](https://wiki.hussh.si): Canonical brand identity rules and durable architectural records.
 
 ## Public Documentation
 
-- [README.md](README.md): Overview, Mermaid system architecture, 3-command quickstart, and Track A / Track B summary.
+- [README.md](README.md): Cinema-editorial overview, 2x Retina dark/light banners, Mermaid trust-boundary map, 3-command quickstart, Track A / Track B summary, ecosystem links, and collapsible coding-agent drawer.
 - [docs/README.md](docs/README.md): Role-based documentation hub and source layout map.
-- [docs/memory-agents.md](docs/memory-agents.md): 6 operating Memory Agents (`agent_memory_segmentation`, `agent_memory_intent`, `agent_memory_merge`, `agent_pkm_structure`, `agent_chat_memory_manager`, `agent_chat_stm`) over shared Kernel v3, `WikiMaintenanceRunner` 5-outcome forget propagation, and `agents-bench`.
+- [docs/memory-agents.md](docs/memory-agents.md): 6 operating memory agents (`agent_memory_segmentation`, `agent_memory_intent`, `agent_memory_merge`, `agent_pkm_structure`, `agent_chat_memory_manager`, `agent_chat_stm`) over shared Kernel v3, `WikiMaintenanceRunner` 5-outcome forget propagation, and `agents-bench`.
 - [docs/memory-and-blobs.md](docs/memory-and-blobs.md): Unified Encrypted Blob Store (`files`, `connector:*`, `wiki`), `HCE1` custody, Personal Wiki Autowriter supersession, cryptographic erasure (`forget`), and schema-flexible NoSQL PKM safety fences.
-- [docs/pchp-and-puppy-relay.md](docs/pchp-and-puppy-relay.md): PCHP Data Door four primitives (`CRT`, `HFG:` `DAT`, `SealedEnvelope`, `HashChainedTransparencyLog`), fail-closed scope tiers, pairwise subject pseudonyms, and Track B `X25519` Sealed Puppy Relay wire contract.
-- [docs/harness-and-tracks.md](docs/harness-and-tracks.md): Two-layer evaluation harness, Track A (`<= 3.5 GB` hard cap / `<= 3.0 GB` efficiency target) and Track B hardware topology, 12 Layer-1 conformance gates, split `T_model` / `T_commit` metrics, Layer-2 blind review-queue judge, CLI workflow, and pre-registered holdout SHA-256 commitment.
-- [docs/extension-guide.md](docs/extension-guide.md): Frozen trust seams vs. open innovation seams, `LocalModelPort` integration contract, JSON Schemas, and pre-submission checklist.
+- [docs/pchp-and-puppy-relay.md](docs/pchp-and-puppy-relay.md): PCHP Information Door four primitives (`CRT`, `HFG:` token, `SealedEnvelope`, `HashChainedTransparencyLog`), fail-closed scope tiers, pairwise subject pseudonyms, and Track B `X25519` Sealed Puppy Relay wire contract.
+- [docs/harness-and-tracks.md](docs/harness-and-tracks.md): Two-layer evaluation harness, Track A (`<= 3.5 GB` hard cap / `<= 3.0 GB` efficiency target) and Track B hardware topology, 16 Layer-1 conformance gates, split per-agent `T_model` / `T_commit` metrics, Layer-2 blind review-queue judge, CLI workflow, and pre-registered holdout SHA-256 commitment.
+- [docs/extension-guide.md](docs/extension-guide.md): Frozen trust seams vs. open innovation seams, `LocalModelPort` and `MemoryPipelinePort` integration contracts, JSON Schemas, and pre-submission checklist.
 - [datasets/public_dev/README.md](datasets/public_dev/README.md): Synthetic fictional profile fixtures (`profile_01_arjun_mehta.json`).
 
 ## Internal Team Engineering Surfaces
 
 - [AGENTS.md](AGENTS.md): Internal maintainer and coding-agent operating contract.
 - [.agents/README.md](.agents/README.md): Repo-scoped read-only engineering subagent fleet (5 lanes focused strictly on Memory Core, PCHP, Harness, Blind Judge, and Documentation).
+- [scripts/verify_doc_brand.py](scripts/verify_doc_brand.py): Automated CI brand, `information`-not-`data` vocabulary, zero-dash, zero-badge, and 2x Retina asset verifier.
 
 ## Source Modules
 
 - [src/hussh_memory_core/agents/](src/hussh_memory_core/agents/): `manifests/` (`pkm_memory_kernel.v3.md` + 6 operating YAML manifests), `contracts.py` (`MemoryPipelinePort`, typed Pydantic models & JSON Schemas), and `pipeline.py` (`OperatingMemoryAgentPipeline`).
-- [src/hussh_memory_core/custody.py](src/hussh_memory_core/custody.py): Per-item HKDF-SHA256 + AES-256-GCM envelope custody (`HCE1`) and O(1) DEK shredding.
+- [src/hussh_memory_core/custody.py](src/hussh_memory_core/custody.py): Per-item HKDF-SHA256 + AES-256-GCM envelope custody (`HCE1`) and O(1) key shredding.
 - [src/hussh_memory_core/memory/](src/hussh_memory_core/memory/): `cas.py`, `contracts.py`, `blobs.py`, `wiki.py`, `pkm.py`, and `maintenance.py` (`WikiMaintenanceRunner`).
 - [src/hussh_memory_core/pchp/](src/hussh_memory_core/pchp/): `scope_registry.py`, `ledger.py`, `data_door.py`, and `puppy_relay.py`.
 - [src/hussh_memory_core/runtime/](src/hussh_memory_core/runtime/): `local_model.py` (`LmStudioLoopbackModel` + optional Google ADK `BaseLlm` bridge) and `agent_loop.py`.
 - [src/hussh_memory_core/harness/](src/hussh_memory_core/harness/): `conformance.py` and `blind_judge.py`.
-- [src/hussh_memory_core/cli.py](src/hussh_memory_core/cli.py): `hussh-memory` CLI (`conformance`, `demo`, `inspect`, `judge-issue`, `judge-score`).
-- [tests/](tests/): Boundary, cryptographic erasure, PCHP, Puppy Relay, conformance, and blind-judge negative-control tests.
+- [src/hussh_memory_core/cli.py](src/hussh_memory_core/cli.py): `hussh-memory` CLI (`conformance`, `agents-bench`, `demo`, `inspect`, `judge-issue`, `judge-score`).
+- [tests/](tests/): Boundary, operating memory agents, cryptographic erasure, PCHP, Puppy Relay, conformance, and blind-judge negative-control tests.

@@ -1,6 +1,8 @@
-# PCHP Data Door and Sealed Puppy Relay
+# PCHP Information Door and Sealed Puppy Relay
 
 [Documentation Hub](README.md) · [Previous: Memory & Unified Blobs](memory-and-blobs.md) · [Next: Evaluation Harness & Tracks](harness-and-tracks.md)
+
+**Status:** `Live` · **Intent:** Explanation + Reference
 
 **PCHP** (*Personal Consent Handshake Protocol*, `pchp/2026-07-12 v0.1.0`) is **"SSH for humans"**: the single channel-agnostic consent authority sitting between an owner's encrypted Memory Core and every external counterparty.
 
@@ -10,15 +12,18 @@ Whether an outside party knocks through an email thread, an agent-to-agent (`A2A
 
 ```mermaid
 sequenceDiagram
+  accTitle: Channel-agnostic PCHP consent handshake and revocation sequence
+  accDescr: External counterparties knock through PchpDataDoor, fail closed on unregistered scopes, receive a Consent Receipt Token and one-time HFG capability handle upon owner approval, read strictly eligible scopes into an AES-256-GCM SealedEnvelope with hash-chained ledger receipts, and lose access immediately upon revocation.
+
   participant Req as External Counterparty
-  participant Door as PchpDataDoor
+  participant Door as PCHP Information Door
   participant Store as Encrypted PKM + Wiki
   participant Log as HashChainedTransparencyLog
 
   Req->>Door: 1. submit_handshake_request(scopes, purpose, ttl)
   Door-->>Req: CONSENT_REQUIRED (unmapped scopes fail closed to Tier 4)
   Door->>Log: 2. Owner approves -> append signed GRANT receipt
-  Door-->>Req: CRT + one-time DAT handle (HFG:<b64url>.<hmac>)
+  Door-->>Req: CRT + one-time capability handle (HFG:<b64url>.<hmac>)
   Req->>Door: 3. read_scoped(HFG: handle, requested_scopes, idempotency_key)
   Door->>Store: Read strictly approved + exposure-eligible scopes
   Door->>Log: Append signed READ receipt (chained to prev_hash)
@@ -30,8 +35,8 @@ sequenceDiagram
 
 | Primitive | Responsibility | Security Enforcement |
 | :--- | :--- | :--- |
-| **Consent Receipt Token (CRT)** | Signed record of the owner's explicit grant | Binds pairwise `owner_subject_ref`, `requester_id`, `approved_scopes`, `purpose`, and `expires_at_ms`; unmapped scopes are isolated in `unmapped_scopes` |
-| **Data Access Token (DAT)** | Revocable `HFG:` bearer capability handle | Plaintext `HFG:` string returned once at grant issuance; only its SHA-256 fingerprint persists; foreign requesters, expired grants, revoked grants, and scope widening fail closed immediately |
+| **Consent Receipt Token (`CRT`)** | Signed record of the owner's explicit grant | Binds pairwise `owner_subject_ref`, `requester_id`, `approved_scopes`, `purpose`, and `expires_at_ms`; unmapped scopes are isolated in `unmapped_scopes` |
+| **Information Access Token (`DAT`)** | Revocable `HFG:` bearer capability handle | Plaintext `HFG:` string returned once at grant issuance; only its SHA-256 fingerprint persists; foreign requesters, expired grants, revoked grants, and scope widening fail closed immediately |
 | **Sealed Envelope** | Ephemeral AES-256-GCM scoped disclosure payload | Carries only approved, `exposure_eligibility = True` facts with `WikiSourceRef` citations plus explicit `missing_scopes` so models never fabricate absent values |
 | **Transparency Log** | Append-only hash-chained audit ledger | Every `GRANT`, `READ`, and `REVOKE` entry links `sha256(prev_hash \|\| "\n" \|\| canonical_payload)` + owner HMAC signature; any single-byte edit breaks `verify_chain()` |
 
@@ -48,6 +53,9 @@ When a smartphone keeps PCHP keys and consent gating locally but offloads heavie
 
 ```mermaid
 sequenceDiagram
+  accTitle: Track B Sealed Puppy Relay phone-to-computer X25519 inference sequence
+  accDescr: The owner smartphone establishes ephemeral X25519 plus HKDF-SHA256 keys with the owner trusted computer, seals an inference.request frame with canonical session AAD and monotonic nonces, executes local LM Studio inference, and returns a sealed inference.response frame.
+
   participant Phone as Owner Smartphone (p2d)
   participant Relay as Sealed Puppy Relay (X25519 + AES-256-GCM)
   participant Comp as Owner Trusted Computer (d2p + LM Studio)

@@ -2,6 +2,8 @@
 
 [Documentation Hub](README.md) · [Previous: PCHP & Sealed Puppy Relay](pchp-and-puppy-relay.md) · [Next: Extension Guide](extension-guide.md)
 
+**Status:** `Live` · **Intent:** How-To + Reference
+
 A benchmark that ranks models on latency alone crowns a fast small model that hallucinates facts or drops required JSON fields. **hussh Superintelligence Memory Core** solves this with a **Two-Layer Evaluation Harness** that separates **structural, cryptographic, and operating-agent correctness** (Layer 1, 16 gates) from **blind semantic faithfulness** (Layer 2), while keeping per-agent model inference speed strictly separate from encrypted storage commit speed.
 
 ## Evaluation Architecture

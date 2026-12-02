@@ -1,8 +1,10 @@
 # Documentation Hub
 
-[Repository Root](../README.md)
+[Repository Root](../README.md) · [hussh One Monorepo](https://github.com/hushh-labs/hushh-research) · [hussh.si](https://www.hussh.si) · [wiki.hussh.si](https://wiki.hussh.si)
 
-Welcome to the **hussh Superintelligence Memory Core** documentation. Every guide here focuses strictly on the operating Memory Agents, encrypted storage primitives, PCHP consent cryptography, local model runtime, and two-layer evaluation harness.
+**Status:** `Live` (`v0.1.0`, `Apache-2.0`)
+
+Welcome to the **hussh Superintelligence Memory Core** documentation. Every guide here focuses strictly on the operating memory agents, encrypted storage primitives, PCHP consent cryptography, local model runtime, and two-layer evaluation harness.
 
 ## Choose Your Reading Path
 
@@ -10,18 +12,18 @@ Welcome to the **hussh Superintelligence Memory Core** documentation. Every guid
 | :--- | :--- | :--- |
 | **Evaluating the architecture** | [Repository Overview](../README.md) | [Operating Memory Agents](memory-agents.md) -> [Memory, Unified Blobs & PKM](memory-and-blobs.md) -> [PCHP & Puppy Relay](pchp-and-puppy-relay.md) |
 | **Tuning or benchmarking local models** | [Operating Memory Agents](memory-agents.md) | [Evaluation Harness & Tracks](harness-and-tracks.md) -> [Extension Guide](extension-guide.md) -> [Public Dev Datasets](../datasets/public_dev/README.md) |
-| **Auditing privacy, encryption & consent** | [PCHP Data Door & Puppy Relay](pchp-and-puppy-relay.md) | [Memory, Unified Blobs & PKM](memory-and-blobs.md) -> [16-Gate Conformance Matrix](harness-and-tracks.md#2-layer-1-conformance-gates) |
+| **Auditing privacy, encryption & consent** | [PCHP Information Door & Puppy Relay](pchp-and-puppy-relay.md) | [Memory, Unified Blobs & PKM](memory-and-blobs.md) -> [16-Gate Conformance Matrix](harness-and-tracks.md#2-layer-1-conformance-gates) |
 
 ## Complete Guide Index
 
-| Guide | Purpose | What It Covers |
-| :--- | :--- | :--- |
-| **[Operating Memory Agents](memory-agents.md)** | Core Agent Suite & Maintenance | Shared PKM Memory Kernel v3, all 6 operating agent manifests (`Segmentation`, `Intent`, `Merge`, `PKM Structure & Sensitivity`, `Chat Memory Manager`, `Conversation STM`), `WikiMaintenanceRunner` 5-outcome forget propagation, and `agents-bench` |
-| **[Memory, Unified Blobs & PKM](memory-and-blobs.md)** | Storage & Custody Spec | Unified encrypted blob layer (`files`, `connector:*`, `wiki`), `HCE1` per-item AES-256-GCM custody, Personal Wiki Autowriter, global `topic_key` supersession, `hot.md`, cryptographic `forget`, nested NoSQL PKM CAS projections, and sensitivity fences |
-| **[PCHP Data Door & Puppy Relay](pchp-and-puppy-relay.md)** | Protocol & Security Spec | Channel-agnostic PCHP handshake (`CRT`, `HFG:` `DAT`, `SealedEnvelope`, `HashChainedTransparencyLog`), fail-closed Tier 1 to Tier 4 scopes, pairwise pseudonyms, idempotency, revocation, and Track B `X25519` Sealed Puppy Relay framing |
-| **[Evaluation Harness & Tracks](harness-and-tracks.md)** | Benchmarking & Judging Manual | Track A (`<= 3.5 GB` cap / `<= 3.0 GB` target) vs. Track B hardware budgets, separate per-agent `T_model` / `T_commit` timing, all 16 Layer-1 conformance gates, Layer-2 blind review-queue judge, CLI reference, and pre-registered holdout SHA-256 |
-| **[Researcher & Builder Extension Guide](extension-guide.md)** | Integration & Optimization Guide | Frozen trust seams vs. open innovation seams, `LocalModelPort` and `MemoryPipelinePort` (decomposed vs. fused local checkpoints), JSON Schemas, and pre-submission checklist |
-| **[Public Development Datasets](../datasets/public_dev/README.md)** | Fixture Reference | Synthetic multi-blob personal profile fixtures and PCHP counterparty handshake threads for local iteration |
+| Guide | Status | Purpose | What It Covers |
+| :--- | :--- | :--- | :--- |
+| **[Operating Memory Agents](memory-agents.md)** | `Live` | Core Agent Suite & Maintenance | Shared PKM Memory Kernel v3, all 6 operating agent manifests (`Segmentation`, `Intent`, `Merge`, `PKM Structure & Sensitivity`, `Chat Memory Manager`, `Conversation STM`), `WikiMaintenanceRunner` 5-outcome forget propagation, and `agents-bench` |
+| **[Memory, Unified Blobs & PKM](memory-and-blobs.md)** | `Live` | Storage & Custody Spec | Unified encrypted blob layer (`files`, `connector:*`, `wiki`), `HCE1` per-item AES-256-GCM custody, Personal Wiki Autowriter, global `topic_key` supersession, `hot.md`, cryptographic `forget`, nested NoSQL PKM CAS projections, and sensitivity fences |
+| **[PCHP Information Door & Puppy Relay](pchp-and-puppy-relay.md)** | `Live` | Protocol & Security Spec | Channel-agnostic PCHP handshake (`CRT`, `HFG:` Information Access Token, `SealedEnvelope`, `HashChainedTransparencyLog`), fail-closed Tier 1 to Tier 4 scopes, pairwise pseudonyms, idempotency, revocation, and Track B `X25519` Sealed Puppy Relay framing |
+| **[Evaluation Harness & Tracks](harness-and-tracks.md)** | `Live` | Benchmarking & Judging Manual | Track A (`<= 3.5 GB` cap / `<= 3.0 GB` target) vs. Track B hardware budgets, separate per-agent `T_model` / `T_commit` timing, all 16 Layer-1 conformance gates, Layer-2 blind review-queue judge, CLI reference, and pre-registered holdout SHA-256 |
+| **[Researcher & Builder Extension Guide](extension-guide.md)** | `Live` | Integration & Optimization Guide | Frozen trust seams vs. open innovation seams, `LocalModelPort` and `MemoryPipelinePort` (decomposed vs. fused local checkpoints), JSON Schemas, and pre-submission checklist |
+| **[Public Development Datasets](../datasets/public_dev/README.md)** | `Live` | Fixture Reference | Synthetic multi-blob personal profile fixtures and PCHP counterparty handshake threads for local iteration |
 
 ## Source Layout at a Glance
 
@@ -31,7 +33,7 @@ src/hussh_memory_core/
 │   ├── manifests/      # Shared pkm_memory_kernel.v3.md + 6 canonical operating agent YAML manifests
 │   ├── contracts.py    # Typed Pydantic contracts, strict JSON Schemas, manifest loader, MemoryPipelinePort
 │   └── pipeline.py     # OperatingMemoryAgentPipeline (4-stage PKM + Chat Memory + STM)
-├── custody.py          # HCE1 per-item HKDF-SHA256 + AES-256-GCM encryption and O(1) DEK shredding
+├── custody.py          # HCE1 per-item HKDF-SHA256 + AES-256-GCM encryption and O(1) key shredding
 ├── memory/
 │   ├── cas.py          # In-memory and filesystem content-addressed object stores
 │   ├── contracts.py    # Typed schemas, prefixed IDs, non-externalizable domains, secret sanitizer
@@ -42,7 +44,7 @@ src/hussh_memory_core/
 ├── pchp/
 │   ├── scope_registry.py # Sensitivity tier registry (fail-closed Tier 4 for unknown scopes)
 │   ├── ledger.py       # Hash-chained HMAC Transparency Log with tamper verification
-│   ├── data_door.py    # PCHP Data Door (CRT, HFG: DAT, SealedEnvelope, revocation, idempotency)
+│   ├── data_door.py    # PchpDataDoor (CRT, HFG: token, SealedEnvelope, revocation, idempotency)
 │   └── puppy_relay.py  # Track B X25519 + HKDF-SHA256 + AES-256-GCM sealed phone-to-computer relay
 ├── runtime/
 │   ├── local_model.py  # Loopback-only LocalModelPort, LM Studio JSON Schema client, optional ADK bridge
