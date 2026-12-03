@@ -7,31 +7,33 @@
 </p>
 
 <p align="center">
-  <a href="https://www.hussh.si/"><strong>hussh.si</strong></a> &nbsp;/&nbsp;
-  <a href="docs/README.md">Docs</a> &nbsp;/&nbsp;
-  <a href="docs/memory-agents.md">Agents</a> &nbsp;/&nbsp;
-  <a href="docs/memory-and-blobs.md">Blobs &amp; PKM</a> &nbsp;/&nbsp;
-  <a href="docs/pchp-and-puppy-relay.md">PCHP</a> &nbsp;/&nbsp;
-  <a href="docs/harness-and-tracks.md">Harness</a>
+  <a href="https://www.hussh.si/"><strong>hussh.si</strong></a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How It Works</a> &nbsp;·&nbsp;
+  <a href="#choose-your-path">Choose Your Path</a> &nbsp;·&nbsp;
+  <a href="#core-building-blocks">Building Blocks</a> &nbsp;·&nbsp;
+  <a href="#run-it-locally">Run Locally</a> &nbsp;·&nbsp;
+  <a href="docs/README.md">Docs Hub</a>
 </p>
 
 > [!IMPORTANT]
-> **Possessing memory is never permission to share it.** Every Personal Information Agent context starts on owner hardware: turning personal files and live streams into accurate, encrypted, sensitivity-segregated memory with compact local models, cryptographic erasure, and fail-closed **PCHP** consent handshakes.
+> **Possessing memory is never permission to share it.** Most AI assistants either forget who you are or upload your private life to someone else's cloud. **hussh Memory Core** keeps your personal memory encrypted on your own hardware, uses compact local models to keep facts accurate as your life changes, and shares information externally only when you explicitly approve each request.
 
-**hussh Superintelligence Memory Core** is the standalone (`Apache-2.0`) Python reference core and evaluation harness for **On-Device Personal Superintelligence**. It mirrors the exact six operating memory agents, encrypted blob and PKM custody, **PCHP Information Door**, Track B **Sealed Puppy Relay**, and **Two-Layer Blind Evaluation Harness** running inside **hussh One** so local-model breakthroughs integrate directly back into production.
+**hussh Superintelligence Memory Core** (`Apache-2.0`) is the open Python memory engine and evaluation harness behind **[hussh One](https://github.com/hushh-labs/hushh-research)**. Researchers, security auditors, and model builders use it to test how compact on-device models organize personal information, protect sensitive details, and answer consent-gated requests with zero cloud calls.
 
-## Visual Map
+## How It Works
+
+Every piece of personal information moves through three clear stages on your own hardware: **Organize**, **Protect**, and **Share & Verify**.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/memory-architecture-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/memory-architecture-light.png" />
-    <img alt="hussh Memory Core three-plane trust architecture" src="docs/assets/brand/memory-architecture-light.png" width="100%" />
+    <img alt="hussh Memory Core three stages: Organize, Protect, and Share & Verify" src="docs/assets/brand/memory-architecture-light.png" width="100%" />
   </picture>
 </p>
 
 <details>
-<summary><strong>Interactive trust-boundary diagram (Mermaid)</strong></summary>
+<summary>Technical architecture and trust boundaries (Mermaid)</summary>
 
 ```mermaid
 flowchart TB
@@ -51,25 +53,36 @@ flowchart TB
 
 </details>
 
-## Five Core Pillars
+## Choose Your Path
 
-| Pillar | Status | Boundary & Guarantee |
-| :--- | :--- | :--- |
-| **[Operating Memory Agents](docs/memory-agents.md)** | `Live` | Six production agents (`Segmentation`, `Intent`, `Merge`, `PKM Structure`, `Chat Memory`, `STM`) over Kernel v3 + `WikiMaintenanceRunner`; restricted facts stay local-only (`exposure_eligibility = False`) and ephemeral/secret inputs fail closed. |
-| **[Memory & Unified Blobs](docs/memory-and-blobs.md)** | `Live` | Content-addressed `HCE1` AES-256-GCM blobs (`files`, `connector:*`, `wiki`), Personal Wiki Autowriter with global `topic_key` supersession, nested NoSQL PKM CAS revisions, and O(1) key-shredding `forget`. |
-| **[PCHP & Puppy Relay](docs/pchp-and-puppy-relay.md)** | `Live` | Consent Receipt Tokens (`CRT`), one-time `HFG:` handles, Sealed Envelopes, hash-chained Transparency Log, pairwise pseudonyms, fail-closed Tier 4 unknown scopes, and Track B `X25519` Puppy Relay. |
-| **Loopback Runtime** | `Live` | Strict loopback-only `LocalModelPort` (`127.0.0.1` / `localhost` for LM Studio) with strict JSON Schema decoding, optional Google ADK `BaseLlm` bridge, and split `T_model` vs. `T_commit` telemetry. |
-| **[Two-Layer Evaluation Harness](docs/harness-and-tracks.md)** | `Live` | Layer-1 **16-gate** conformance & Peak RSS profiler plus Layer-2 **Blind Review-Queue Judge** with unmarked planted controls that automatically `VOID` rubber-stamped or hallucinated runs. |
+| If You Are... | Recommended Starting Point |
+| :--- | :--- |
+| **Exploring for the first time** | Read [Core Building Blocks](#core-building-blocks) below, then browse the [Documentation Hub](docs/README.md). |
+| **Tuning or benchmarking local models** | Jump to [Run It Locally](#run-it-locally), [Two Hardware Tracks](#two-hardware-tracks), and the [Extension Guide](docs/extension-guide.md). |
+| **Auditing privacy, encryption & consent** | Read [Privacy & Consent Protocol](docs/pchp-and-puppy-relay.md), [Encrypted Storage](docs/memory-and-blobs.md), and the [16-Gate Suite](docs/harness-and-tracks.md). |
+| **Integrating with hussh One** | Review [How This Connects to hussh One](#how-this-connects-to-hussh-one) and [Operating Memory Agents](docs/memory-agents.md). |
 
-## Quickstart in Three Commands
+## Core Building Blocks
 
-Requires **Python 3.11+**. Core runtime dependencies stay strictly minimal (`cryptography` and `pydantic`).
+Every building block below is `Live` today and directly tested by the local conformance suite.
+
+| Building Block | Plain-English Role & Guarantee |
+| :--- | :--- |
+| **[Six Memory Agents](docs/memory-agents.md)** | Read incoming files and chat, separate lasting facts from temporary commands, merge updates, tag sensitive details local-only, and clean up duplicates automatically. |
+| **[Encrypted Storage & Personal Wiki](docs/memory-and-blobs.md)** | Encrypt every uploaded file, connector snapshot, and compiled wiki note with its own key (`HCE1`), replace outdated facts cleanly, and shred keys permanently on `forget`. |
+| **[Consent Door & Private Relay](docs/pchp-and-puppy-relay.md)** | Require explicit owner approval (**PCHP** consent handshake) before sharing specific fields, record every external read in a tamper-evident ledger, and relay heavier tasks privately to your paired computer. |
+| **[Local-Only Model Runtime](docs/extension-guide.md)** | Connect strictly to a local open-weight model (`localhost` / LM Studio) with zero cloud fallbacks and measure model latency separately from storage encryption speed. |
+| **[Two-Layer Evaluation Harness](docs/harness-and-tracks.md)** | Check 16 security and memory rules automatically, then grade answer accuracy with a blind judge using hidden control cases that invalidate flawed runs. |
+
+## Run It Locally
+
+Requires **Python 3.11+** (`cryptography` and `pydantic` are the only runtime dependencies). The offline check runs in under five seconds; point it at **LM Studio** (`http://127.0.0.1:1234/v1`) whenever you want to test a live local open-weight model.
 
 ```bash
-# 1. Install the core package and test runner
+# 1. Install the package and test runner
 pip install -e ".[dev]"
 
-# 2. Verify all 16 cryptographic, agent, PCHP, and loopback gates
+# 2. Verify all 16 encryption, memory-agent, and consent checks
 hussh-memory conformance
 
 # 3. Benchmark all 6 memory agents and inspect an encrypted store
@@ -78,9 +91,7 @@ hussh-memory demo --store-dir .local_store/demo_arjun
 hussh-memory inspect --store-dir .local_store/demo_arjun
 ```
 
-### Run Live Against a Local Open-Weight Model (LM Studio)
-
-Start **LM Studio** locally (`http://127.0.0.1:1234/v1`) with any resident open-weight model loaded:
+### Test Against a Live Local Model (LM Studio)
 
 ```bash
 hussh-memory conformance --lmstudio-model google/gemma-4-12b
@@ -90,43 +101,39 @@ hussh-memory demo --store-dir .local_store/live_demo \
 hussh-memory inspect --store-dir .local_store/live_demo
 ```
 
-## Two Execution Tracks
+## Two Hardware Tracks
 
-Modern AI-native smartphones (8 GB to 12 GB iOS devices with `increased-memory-limit` and 12 GB to 16 GB Android flagships) comfortably run quantized 3B to 4B resident models when memory discipline is respected:
+Modern smartphones (8 GB to 12 GB iOS devices and 12 GB to 16 GB Android flagships) can run compact 3B to 4B local models directly when memory stays disciplined.
 
-| Track | Topology & RAM Budget | Research Focus |
-| :--- | :--- | :--- |
-| **Track A: Autonomous On-Phone** | 100% resident on one smartphone; **`<= 3.5 GB` Peak RSS cap** (`<= 3.0 GB` sustained target) | Quantization, LoRA/distillation, grammar-constrained JSON decoding, decomposed vs. fused 6-agent execution |
-| **Track B: Sealed Puppy Relay** | On-phone PCHP gate + `X25519 + AES-256-GCM` relay to local LM Studio on owner computer | Sensitivity-aware edge routing, multi-document local synthesis, zero-cloud paired-device privacy |
-
-## Ecosystem and Related Surfaces
-
-This repository is the standalone local memory and evaluation core inside the broader **hussh** ecosystem:
-
-| Surface | Role | Relationship to Memory Core |
-| :--- | :--- | :--- |
-| **[hussh One (`hushh-labs/hushh-research`)](https://github.com/hushh-labs/hushh-research)** | Flagship Personal Information Agent monorepo | Production home of the 6 operating memory agents, encrypted PKM, and PCHP; breakthroughs verified here drop directly back into **One** and **Puppy One** |
-| **[hussh Platform (`hussh.si`)](https://www.hussh.si)** | Canonical public product platform | Owner-facing experience for personal information custody, explicit consent, and private agent orchestration |
-| **[hussh Wiki (`wiki.hussh.si`)](https://wiki.hussh.si)** | Canonical architecture knowledge base | Durable brand identity rules, architectural standards, and living records across **hussh** |
-
-## Documentation Map
-
-| Guide | Best For |
+| Track | How It Runs & Research Focus |
 | :--- | :--- |
-| **[Documentation Hub](docs/README.md)** | Role-based reading paths and full source module map |
-| **[Operating Memory Agents](docs/memory-agents.md)** | All 6 operating agent manifests, Kernel v3, and `WikiMaintenanceRunner` |
-| **[Memory, Unified Blobs & PKM](docs/memory-and-blobs.md)** | Unified `HCE1` blobs, global supersession, `forget`, and sensitivity fences |
-| **[PCHP Information Door & Puppy Relay](docs/pchp-and-puppy-relay.md)** | Consent handshake, Tier 1 to Tier 4 scopes, ledger, and `X25519` relay |
-| **[Evaluation Harness & Tracks](docs/harness-and-tracks.md)** | All 16 Layer-1 gates, Track A/B RAM budgets, and Layer-2 blind judge |
-| **[Researcher & Builder Extension Guide](docs/extension-guide.md)** | Plugging in models or fused `MemoryPipelinePort` checkpoints safely |
-| **[Public Development Datasets](datasets/public_dev/README.md)** | Synthetic profiles and multi-blob PCHP test fixtures |
+| **Track A: Phone Only** | Runs 100% on one smartphone inside a **`<= 3.5 GB` Peak RSS cap** (`<= 3.0 GB` sustained target). Ideal for quantization, LoRA distillation, constrained JSON decoding, and fused memory agents. |
+| **Track B: Phone + Paired PC** | Keeps consent keys on your phone and sends encrypted (`X25519`) requests to a larger local model on your personal computer with zero cloud calls. Ideal for multi-document synthesis and edge routing. |
+
+## How This Connects to hussh One
+
+| Surface | Role in the hussh Ecosystem |
+| :--- | :--- |
+| **[hussh One (`hushh-labs/hushh-research`)](https://github.com/hushh-labs/hushh-research)** | Flagship Personal Information Agent across Web, iOS, Android, Confidential Sandbox, BYOC, and Local Puppy. Local-model improvements verified here drop directly back into **One**. |
+| **[hussh Platform (`hussh.si`)](https://www.hussh.si)** | Public product surface for personal information custody, explicit consent, and private agent orchestration. |
+| **[hussh Wiki (`wiki.hussh.si`)](https://wiki.hussh.si)** | Canonical architectural standards, brand rules, and living records across **hussh**. |
+
+## Deep-Dive Guides
+
+| Guide | What You Will Learn |
+| :--- | :--- |
+| **[Documentation Hub](docs/README.md)** | Complete reading paths and source module layout |
+| **[Operating Memory Agents](docs/memory-agents.md)** | How the 6 agents, shared memory kernel, and maintenance runner work |
+| **[Memory, Unified Blobs & PKM](docs/memory-and-blobs.md)** | Per-item encryption, global supersession, cryptographic `forget`, and safety fences |
+| **[PCHP Information Door & Puppy Relay](docs/pchp-and-puppy-relay.md)** | Consent handshakes, access tokens, audit ledger, and phone-to-PC relay |
+| **[Evaluation Harness & Tracks](docs/harness-and-tracks.md)** | All 16 conformance checks, hardware memory budgets, and the blind judge |
+| **[Researcher & Builder Extension Guide](docs/extension-guide.md)** | Frozen security seams vs. open model and pipeline innovation seams |
+| **[Public Development Datasets](datasets/public_dev/README.md)** | Synthetic personal profiles and multi-document consent fixtures |
 
 ## Working with Coding Agents
 
-Human clarity leads on every page of this repository. Exact internal invariants, subagent lanes, and verification gates are isolated below so researchers stay focused on memory and harness engineering while internal coding agents retain one-hop rigor.
-
 <details>
-<summary><strong>For coding agents: one-hop entrypoint and mandatory gates</strong></summary>
+<summary>For coding agents: one-hop entrypoint, frozen seams, and required gates</summary>
 
 1. Read [AGENTS.md](AGENTS.md) and [`.agents/README.md`](.agents/README.md) first; they carry the binding internal operating contract and five repo-scoped read-only audit lanes.
 2. Read [llms.txt](llms.txt) for a one-hop machine discovery index of canonical guides and source modules.
