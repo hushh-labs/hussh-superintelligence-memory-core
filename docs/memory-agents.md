@@ -29,12 +29,12 @@ All 6 manifests live in `src/hussh_memory_core/agents/manifests/` and execute ov
 | **02** | `agent_memory_intent` (`memory_intent.yaml`) | Separates `durable` memory from `ephemeral` commands or `ambiguous` fragments (`save_class`, `intent_class`, `mutation_intent`, `requires_confirmation`). |
 | **03** | `agent_memory_merge` (`memory_merge.yaml`) | Reconciles each claim against `existing_entities` by subject to decide `create`, `extend`, `correct`, `delete`, or `no_op` (`merge_mode`, `target_domain`, `target_entity_path`). |
 | **04** | `agent_pkm_structure` (`pkm_structure.yaml`) | Projects claims into nested PKM JSON, tags **`sensitivity_labels`** (`restricted` / `confidential` / `standard`), lists **`externalizable_paths`**, and guards specialist branches. |
-| **05** | `agent_chat_memory_manager` (`chat_memory_manager.yaml`) | Maintains rolling owner `memory.md` (`one.memory.md.v1`), honoring `forget` requests, ignoring unverified assistant claims, and rejecting secrets (`markdown`). |
+| **05** | `agent_chat_memory_manager` (`chat_memory_manager.yaml`) | Proposes a replacement for the owner’s `memory.md` (`one.memory.md.v1`), honoring `forget` requests, ignoring unverified assistant claims, and rejecting secrets (`markdown`). |
 | **06** | `agent_chat_stm` (`chat_stm.yaml`) | Rewrites the bounded short-term summary (`<= 12,000` chars) with prompt-injection defense and verbatim `cutoff` echo (`summary`, `cutoff`). |
 
-## 2. Continuous Wiki Maintenance Runner (`WikiMaintenanceRunner`)
+## 2. Continuous Wiki Maintenance, RYOW Barrier, Deletion Fences, and Transactional Review
 
-Alongside the 6 model-backed agents, `src/hussh_memory_core/memory/maintenance.py` operates deterministic encrypted memory hygiene:
+Alongside the 6 model-backed agents, `src/hussh_memory_core/memory/maintenance.py` and `src/hussh_memory_core/memory/review.py` enforce deterministic encrypted memory hygiene and consistency:
 
 1. **Ciphertext & Digest Lint (`run_maintenance_lint`):** Verifies that 100% of stored CAS objects begin with `HCE1`, enforces the `hot.md <= 8,000` character budget, detects normalized statement-fingerprint duplicates across Wiki pages, and reports stale or `private_candidate` PKM counts.
 2. **5-Outcome Cryptographic `forget` Propagation (`propagate_forget`):** Coordinates erasure across blobs, Wiki claims, and PKM projections while protecting active grant-pinned domains unless explicitly unpinned:
@@ -43,6 +43,10 @@ Alongside the 6 model-backed agents, `src/hussh_memory_core/memory/maintenance.p
    - `stale_pkm_projection` (downstream PKM document automatically marked `stale`, `exposure_eligibility = False`)
    - `grant_pinned_protected` (preserved when pinned by an active consent grant unless `force_unpin=True`)
    - `not_found` (clean no-op audit outcome)
+3. **Read-Your-Own-Writes (RYOW) Barrier (`MemoryWriteBarrier`):** Promotes and settles any pending memory write before Turn N+1 reads stored memory so immediate follow-up turns never observe pre-commit stale facts.
+4. **Durable Hash-Only Deletion Fence (`EncryptedDeletionFenceStore` / `MemoryDeletionFence`):** Records removed-fact token and value hashes (`epoch`, `token_hashes`, `value_hashes`, zero plaintext persisted) inside an `HCE1`-encrypted CAS object for the newest 128 fingerprints. The host records approved changes and filters recalled statements as described in [Chat memory deletion](memory-and-blobs.md#chat-memory-deletion).
+5. **Transactional Memory Review (`AdditiveOnlyReviewSink` & `apply_transactional_memory_review`):** Both `forget` and `supersede` retire an existing record. A narrowed caller without retirement authority receives `AdditiveOnlyReviewSink`, which validates shape first (keeping malformed calls as ordinary shape refusals) and denies any well-formed retirement whole (`forget_not_permitted` / `supersede_not_permitted`). Under retire-or-abort semantics, any authority denial aborts the entire pass (writing zero additive items and holding `checkpoint_seq`) so half a correction never lands beside a stale fact. For multiple writes, pass a single rollback-capable transaction context and bind every callback to that transaction. Missing handlers and missing required transactions fail before the first write. A standalone callback must be atomic. Callback or commit failure yields no checkpoint.
+6. **Empty-Memory Honesty & Long-Paste Handling:** Forgetting against an empty `memory.md` returns cleanly with `already_empty = True` without inventing prior facts or failing as an unsafe edit; pasted notes up to `CHAT_MESSAGE_MAX_CHARS = 64,000` characters are admitted safely as untrusted source material while rejecting oversized or NUL-containing inputs.
 
 ## 3. Decomposed Micro-Agents vs. Fused Distilled Models
 

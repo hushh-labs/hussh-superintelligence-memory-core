@@ -10,15 +10,22 @@ from typing import Any
 
 from ..custody import CustodyRefused, OwnerKeyCustody
 from ..memory import (
+    CHAT_MESSAGE_MAX_CHARS,
+    AdditiveOnlyReviewSink,
     InMemoryCasStore,
     MemoryRefused,
+    MemoryReviewPolicy,
     WikiSourceRef,
+    admit_chat_message,
+    apply_transactional_memory_review,
     mint_prefixed_id,
 )
 from ..pchp import (
+    WS_CLOSE_POLICY_VIOLATION,
     PchpHandshakeRequest,
     PchpRefused,
     PuppyRelayError,
+    ReservedBranchRegistry,
     pair_local_puppy_relay,
 )
 from ..runtime import (
@@ -46,7 +53,7 @@ def current_peak_rss_mb() -> float:
 
 
 def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any]:
-    """Execute all 12 core architectural & security gates and measure `T_model` vs `T_commit` separately."""
+    """Execute all 16 core architectural & security gates and measure `T_model` vs `T_commit` separately."""
     active_model: LocalModelPort = model or DeterministicCiDoubleModel()
     custody = OwnerKeyCustody(owner_id="owner_arjun_01")
     cas = InMemoryCasStore()
@@ -306,7 +313,20 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
     try:
         comp_ep.seal_frame("inference.request", {"evil": True})
     except PuppyRelayError as exc:
-        direction_blocked = exc.code == "RELAY_DIRECTION_VIOLATION"
+        direction_blocked = (
+            exc.code == "RELAY_DIRECTION_VIOLATION" and exc.ws_close_code == WS_CLOSE_POLICY_VIOLATION
+        )
+
+    # Incarnation-epoch binding: frames from a superseded pod incarnation fail closed with 1008
+    stale_reply = comp_ep.seal_frame("inference.response", {"answer": "stale epoch"})
+    phone_ep.rotate_incarnation_epoch(2)
+    epoch_mismatch_blocked = False
+    try:
+        phone_ep.open_frame(stale_reply)
+    except PuppyRelayError as exc:
+        epoch_mismatch_blocked = (
+            exc.code == "RELAY_INCARNATION_EPOCH_MISMATCH" and exc.ws_close_code == WS_CLOSE_POLICY_VIOLATION
+        )
 
     checks["track_b_puppy_relay_security"] = (
         ans_b.trace.track == "track_b_puppy_relay"
@@ -314,6 +334,7 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         and "Nova Labs" in ans_b.answer
         and replay_blocked
         and direction_blocked
+        and epoch_mismatch_blocked
     )
 
     # Revoke grant and verify immediate read denial
@@ -353,7 +374,7 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         cloud_blocked = True
     checks["loopback_only_model_guard"] = loopback_ok and spoof_blocked and cloud_blocked
 
-    # Non-externalizable domain guard
+    # 12: Non-externalizable domain guard + Reserved PKM Branch writer enforcement
     internal_blocked = False
     try:
         node.wiki.upsert_claim(
@@ -367,7 +388,41 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         )
     except MemoryRefused as exc:
         internal_blocked = exc.code == "PKM_DOMAIN_NON_EXTERNALIZABLE"
-    checks["non_externalizable_domain_guard"] = internal_blocked
+
+    reserved_reg = ReservedBranchRegistry()
+    display_name_allowed = (
+        reserved_reg.evaluate_write(
+            domain="identity",
+            paths=("_private_agent_preferences.display_name",),
+            writer_id="one_agent_display_name",
+        )
+        == []
+    )
+    display_name_agent_refused = any(
+        r.reason == "memory_agent"
+        for r in reserved_reg.evaluate_write(
+            domain="identity",
+            paths=("_private_agent_preferences.display_name",),
+            writer_id="pkm_structure_agent",
+        )
+    )
+    messages_wallet_allowed = (
+        reserved_reg.evaluate_write(
+            domain="wallet",
+            paths=("cards.travel",),
+            writer_id="messages_wallet_add",
+        )
+        == []
+        and reserved_reg.evaluate_write(
+            domain="wallet",
+            paths=("cards.travel.sharing",),
+            writer_id="messages_wallet_allow_sharing",
+        )
+        == []
+    )
+    checks["non_externalizable_domain_guard"] = (
+        internal_blocked and display_name_allowed and display_name_agent_refused and messages_wallet_allowed
+    )
 
     # 13: Operating 4-Stage Memory Agent Pipeline (Segmentation -> Intent -> Merge -> Structure & Sensitivity)
     agent_stage_timings: dict[str, list[float]] = {}
@@ -418,7 +473,7 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         no_secret_in_segments and docs_after_ephemeral == docs_before_ephemeral
     )
 
-    # 15: Chat Memory Manager (`one.memory.md.v1`) & Short-Term Conversation Summarizer (`chat_stm`)
+    # 15: Chat Memory Manager (`one.memory.md.v1`), Empty-Memory Honesty, Long-Paste Ceiling & STM
     chat_prop, chat_tel = pipe_node.memory_agents.consolidate_chat_memory(
         current_markdown="# Owner Memory\n- Based in Bengaluru.",
         new_messages=[
@@ -427,6 +482,18 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         ],
         target_tokens=1024,
     )
+    empty_forget_prop, _ = pipe_node.memory_agents.consolidate_chat_memory(
+        current_markdown="<!-- PAGE: memory -->\n# memory.md\n",
+        new_messages=[{"role": "user", "content": "Forget my favourite flower."}],
+        forget_requested=True,
+    )
+    long_paste_ok = len(admit_chat_message("x" * CHAT_MESSAGE_MAX_CHARS)) == CHAT_MESSAGE_MAX_CHARS
+    over_paste_blocked = False
+    try:
+        admit_chat_message("x" * (CHAT_MESSAGE_MAX_CHARS + 1))
+    except MemoryRefused as exc:
+        over_paste_blocked = exc.code == "MEMORY_MESSAGE_TOO_LONG"
+
     stm_prop, stm_tel = pipe_node.memory_agents.summarize_short_term(
         previous_summary="Owner is setting up local model benchmarks.",
         messages=[{"role": "user", "content": "Keep the phone cap at 3.5 GB with a 3.0 GB target."}],
@@ -438,11 +505,14 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         total_tokens += tel.total_tokens
     checks["chat_memory_and_stm_agents"] = (
         bool(chat_prop.markdown.strip())
+        and empty_forget_prop.already_empty
+        and long_paste_ok
+        and over_paste_blocked
         and stm_prop.cutoff == "msg_cutoff_042"
         and 0 < len(stm_prop.summary) <= 12000
     )
 
-    # 16: Continuous Wiki Maintenance Runner (Lint + 5-Outcome Grant-Pinned & Unpinned Forget Propagation)
+    # 16: Continuous Wiki Maintenance Runner, RYOW Barrier, Deletion-Fence Hydration & Transactional Review
     maint_report = pipe_node.maintenance.run_maintenance_lint()
     maint_blob = pipe_node.blobs.put_blob(
         origin="files",
@@ -479,6 +549,47 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         pinned_domains=frozenset({"travel"}),
         force_unpin=True,
     )
+
+    # RYOW barrier + durable encrypted deletion-fence hydration across simulated restart
+    ryow_settled_flag: list[bool] = []
+    pipe_node.write_barrier.schedule_pending(lambda: ryow_settled_flag.append(True))
+    pipe_node.record_chat_memory_transition(
+        previous_markdown="# memory.md\n- Favourite flower: marigold\n- City: Bengaluru\n",
+        next_markdown="# memory.md\n- City: Bengaluru\n",
+    )
+    pipe_node.deletion_fence.clear_cache()
+    recalled = pipe_node.filter_chat_memory_recall(
+        ["Owner's favourite flower is marigold.", "Owner lives in Bengaluru."]
+    )
+    hydrated_fence = pipe_node.deletion_fence.hydrate()
+    fence_hydrated_ok = (
+        recalled == ["Owner lives in Bengaluru."]
+        and hydrated_fence.epoch == 1
+        and hydrated_fence.matches_text("Owner's favourite flower is marigold.")
+        and not hydrated_fence.matches_text("Owner lives in Bengaluru.")
+    )
+
+    # Transactional memory review (`AdditiveOnlyReviewSink`): retire-or-abort writes zero ops & holds checkpoint
+    narrowed_sink = AdditiveOnlyReviewSink(known_ids=frozenset({"mem_01"}))
+    narrowed_sink.remember("Owner prefers morning runs.")
+    deny_res = narrowed_sink.supersede("mem_01", "Owner moved to Mumbai.")
+    applied_writes: list[str] = []
+    review_result = apply_transactional_memory_review(
+        sink=narrowed_sink,
+        policy=MemoryReviewPolicy(may_retire=False, authority="binding_narrowed"),
+        through_seq=42,
+        records_count=2,
+        on_remember=applied_writes.append,
+    )
+    transactional_review_ok = (
+        deny_res["status"] == "refused"
+        and deny_res["reason"] == "supersede_not_permitted"
+        and review_result.outcome == "refused_authority"
+        and review_result.checkpoint_seq is None
+        and review_result.written == 0
+        and applied_writes == []
+    )
+
     checks["wiki_maintenance_runner_integrity"] = (
         maint_report.all_objects_hce1
         and maint_report.hot_digest_within_cap
@@ -487,6 +598,9 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         and "shredded_blob" in unpinned_res.outcomes
         and "tombstoned_claim" in unpinned_res.outcomes
         and "stale_pkm_projection" in unpinned_res.outcomes
+        and ryow_settled_flag == [True]
+        and fence_hydrated_ok
+        and transactional_review_ok
     )
 
     all_passed = all(checks.values()) and semantic_clean

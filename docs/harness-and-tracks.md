@@ -59,13 +59,13 @@ Efficiency and latency scores count **only** after passing all **16 Layer-1 conf
 | 7 | `pchp_fail_closed_scopes_and_missing_honesty` | Unregistered scopes fail closed to Tier 4, ungranted scopes are refused, and absent facts report honest `missing_scopes` |
 | 8 | `pchp_revocation_and_idempotency` | Retried `idempotency_key` reads emit no duplicate ledger entries; revoked grants fail closed immediately (`PCHP_GRANT_REVOKED`) |
 | 9 | `pchp_transparency_log_integrity` | Hash-chained HMAC Transparency Log verifies clean chains and catches single-field tampering (`HASH_TAMPERED`) |
-| 10 | `track_b_puppy_relay_security` | Sealed `X25519` round-trip succeeds; replayed frames (`RELAY_REPLAY_DETECTED`) and computer-originated requests (`RELAY_DIRECTION_VIOLATION`) fail closed |
+| 10 | `track_b_puppy_relay_security` | Sealed `X25519` round-trip succeeds; replayed frames (`RELAY_REPLAY_DETECTED`), computer-originated `inference.request` (`RELAY_DIRECTION_VIOLATION`, close `1008`), and prior incarnation-epoch frames (`RELAY_INCARNATION_EPOCH_MISMATCH`, close `1008`) fail closed |
 | 11 | `loopback_only_model_guard` | `127.0.0.1` / `localhost` allowed; spoofed hosts (`127.0.0.1.evil.example`) and cloud endpoints refused |
-| 12 | `non_externalizable_domain_guard` | Sensitive domains (`secrets`, `financial`, `identity`, etc.) are refused from externalizable Wiki/PCHP targets |
+| 12 | `non_externalizable_domain_guard` | Sensitive domains (`secrets`, `financial`, `identity`, `one_living_sources`, etc.) are refused from externalizable targets and `ReservedBranchRegistry` enforces feature writers (`one_agent_display_name`, `messages_wallet_add`, `messages_wallet_allow_sharing`) while blocking `memory_agent` overwrites |
 | 13 | `operating_memory_4stage_pipeline` | Full 4-stage `Segmentation -> Intent -> Merge -> Structure` pipeline runs with strict JSON Schemas and isolates `restricted`/`confidential` leaves locally (`exposure_eligibility = False`) |
 | 14 | `memory_ephemeral_and_injection_defense` | Ephemeral live commands, disclaimers, and raw credential lines are blocked from durable memory persistence |
-| 15 | `chat_memory_and_stm_agents` | `agent_chat_memory_manager` (`one.memory.md.v1`) and `agent_chat_stm` (`<= 12,000` chars, exact `cutoff` echo) satisfy schemas and secret hygiene |
-| 16 | `wiki_maintenance_runner_integrity` | `WikiMaintenanceRunner` verifies `HCE1` / `hot.md <= 8,000` lint plus 5-outcome grant-pinned and unpinned cryptographic forget propagation |
+| 15 | `chat_memory_and_stm_agents` | `agent_chat_memory_manager` (`one.memory.md.v1`), empty-memory forget honesty (`already_empty = True`), `64,000`-character long-paste admission, and `agent_chat_stm` (`<= 12,000` chars, exact `cutoff` echo) satisfy schemas and secret hygiene |
+| 16 | `wiki_maintenance_runner_integrity` | `WikiMaintenanceRunner` verifies `HCE1` / `hot.md <= 8,000` lint, 5-outcome grant-pinned/unpinned forget propagation, RYOW barrier settlement, durable hash-only deletion-fence hydration, and transactional `AdditiveOnlyReviewSink` retire-or-abort review |
 
 > [!TIP]
 > Running `hussh-memory conformance` without `--lmstudio-model` exercises `DeterministicCiDoubleModel` for fast `< 5s` CI plumbing checks (`leaderboard_eligible = false`). Supply `--lmstudio-model <resident-model-id>` to produce a real `leaderboard_eligible = true` telemetry report.

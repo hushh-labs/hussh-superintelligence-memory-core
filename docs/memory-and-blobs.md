@@ -43,8 +43,23 @@ Every raw file and compiled memory artifact lives in the same content-addressed 
 
 Every stored blob, Wiki page revision, and PKM document is encrypted before touching disk (`HCE1` header + 96-bit nonce + AES-256-GCM ciphertext authenticated with canonical object-path AAD).
 
-- **Per-Item Key Isolation:** Each item receives an independent 256-bit per-item encryption key (`DEK`) tracked in `OwnerKeyCustody`.
-- **O(1) Cryptographic Erasure (`forget`):** Forgetting a blob or Wiki claim shreds the item's key epochs (`CUSTODY_KEY_ERASED`), deletes the ciphertext object, writes an immutable `wtb_*` tombstone, and marks downstream PKM projections `stale` (`exposure_eligibility = False`). Even if raw backup ciphertext is later recovered from disk, decryption fails permanently.
+- **Per-Item Key Isolation & Prefix-Scoped Storage:** Each item receives an independent 256-bit per-item encryption key (`DEK`) tracked in `OwnerKeyCustody`, stored under owner-scoped object prefixes (`blobs/`, `wiki/heads/`, `pkm/`, `memory/deletion-fence.hce`).
+- **Blob erasure.** `forget_blob` destroys the blob key, deletes the ciphertext and records a `wtb_*` tombstone in the current store instance.
+- **Wiki erasure.** `forget_page` destroys the page and compiled Markdown blob keys, deletes the page head and compiled blob, and notifies registered claim invalidation hooks. The PKM hook marks affected projections stale. For individual claims, `WikiMaintenanceRunner.propagate_forget` handles grant pins and claim retraction separately.
+
+### Chat memory deletion
+
+Blob contents, Wiki pages and claim summaries never feed the chat deletion fence automatically. If the same fact appears in `memory.md`, the owner must also remove it there.
+
+The Chat Memory Manager proposes a replacement. The host owns the document and calls `PersonalIntelligenceNode.record_chat_memory_transition(previous_markdown=before, next_markdown=after)` for an approved change. Supply both complete documents, using `None` for a full deletion. This call persists the fence only. On a generation conflict, reload the current state and reconcile before retrying. Use `filter_chat_memory_recall(statements)` before returning recalled chat statements. It waits for queued writes and checks the latest encrypted fence.
+
+The fence strips bullets and skips headings, blank lines and page markers. It lowercases text, normalizes it to Unicode NFC and groups letters, combining marks and numbers into words. It skips selected common words in English (Latin), Hindi (Devanagari), Bengali and Telugu when building new fingerprints. Other languages, even those using the same scripts, have no dedicated stopword lists. Repeated wording can cause false matches.
+
+If a replacement line retains at least 75% of the original meaningful words, the fence treats a plain sentence as an edit. Changing June to July in “Plans family trip in June” leaves the old wording eligible for recall. In a `Label: value` line, a removed value word can still be blocked even when the label stays the same.
+
+The fence stores owner-scoped hashes of distinctive words missing from the approved replacement. If it recorded a value after a colon, recall must contain every recorded value word to trigger suppression. A shared label alone cannot trigger it. Otherwise, recall must contain more than 75% of the recorded words, which means all of them for fingerprints of up to four words. Word order does not matter. This threshold reduces false matches but can miss longer paraphrases that reuse too few words from a short deleted sentence. Facts with no distinctive words have no fingerprint.
+
+The encrypted object holds the **newest 128 fingerprints** across all deletion epochs. Each additional entry evicts the oldest, including during a large single deletion. Evicted entries no longer suppress recall. Matching tokens in an approved replacement can also retire an entry. Restart recovery requires both the persisted object store and restored owner key custody.
 
 ## 2. Personal Wiki Autowriter and Global Supersession
 
@@ -62,7 +77,8 @@ While the Personal Wiki excels at readable synthesis and citations, downstream a
 
 | Safety Fence | Trigger Condition | Enforced Behavior |
 | :--- | :--- | :--- |
-| **Sensitivity Segregation (`NON_EXTERNALIZABLE_DOMAINS`)** | Target domain is `one_memory`, `one_wiki`, `secrets`, `runtime_secrets`, `wallet`, `device_intent`, `consent`, `identity`, or `financial` | Blocked from external Wiki claim targets and PCHP scope bindings (`PKM_DOMAIN_NON_EXTERNALIZABLE`); stays strictly under local owner custody |
+| **Sensitivity Segregation (`NON_EXTERNALIZABLE_DOMAINS`)** | Target domain is `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `secrets`, `runtime_secrets`, `wallet`, `device_intent`, `consent`, `identity`, or `financial` | Blocked from external Wiki claim targets and PCHP scope bindings (`PKM_DOMAIN_NON_EXTERNALIZABLE`); stays strictly under local owner custody |
+| **Reserved PKM Branch Guard (`ReservedBranchRegistry`)** | Write targets a feature-owned branch (`identity._private_agent_preferences`, `wallet.*`, `financial.*`, etc.) from an unlisted or `memory_agent` writer | Refused fail-closed (`PKM_RESERVED_BRANCH_WRITER_FORBIDDEN` or `PKM_WRITER_UNKNOWN`); chat agents reroute facts into `agent_memory_sibling` |
 | **Specialist Authority Guard** | An authoritative `specialist` record already holds a different value at `(domain, item_path)` | Wiki projection refuses to overwrite the specialist record and writes a `state="conflicted"` receipt (`exposure_eligibility = False`) |
 | **Anti-Broadening Consent Fence** | An active PCHP grant already covers `domain`, and the Autowriter discovers a brand-new leaf under that domain | New leaf is saved with `state="private_candidate"` and `exposure_eligibility = False` so existing external grants can never silently widen to newly captured personal facts |
 | **Secret Sanitization** | Claim text or structured value contains raw API keys, private key material, or `HFG:` capability handles | Rejected prior to persistence (`WIKI_SECRET_REJECTED` / `PKM_SECRET_REJECTED`) |

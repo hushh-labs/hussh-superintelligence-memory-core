@@ -15,9 +15,12 @@ from ..custody import OwnerKeyCustody
 from ..memory import (
     CasObjectStore,
     EncryptedBlobStore,
+    EncryptedDeletionFenceStore,
     EncryptedPkmStore,
     EncryptedWikiLibrary,
     InMemoryCasStore,
+    MemoryDeletionFence,
+    MemoryWriteBarrier,
     WikiClaim,
     WikiMaintenanceRunner,
     WikiPageRevision,
@@ -28,6 +31,7 @@ from ..memory import (
 from ..pchp import (
     PchpDataDoor,
     PuppyRelayEndpoint,
+    ReservedBranchRegistry,
     SealedEnvelope,
 )
 from .local_model import LocalModelPort, ModelTurnOutput
@@ -184,6 +188,9 @@ class PersonalIntelligenceNode:
         self.wiki = EncryptedWikiLibrary(custody=self.custody, store=self.store, blob_store=self.blobs)
         self.pkm = EncryptedPkmStore(custody=self.custody, store=self.store)
         self.pkm.attach_wiki_invalidation(self.wiki)
+        self.deletion_fence = EncryptedDeletionFenceStore(custody=self.custody, store=self.store)
+        self.write_barrier = MemoryWriteBarrier()
+        self.reserved_branches = ReservedBranchRegistry()
         self.maintenance = WikiMaintenanceRunner(
             store=self.store,
             blobs=self.blobs,
@@ -194,6 +201,22 @@ class PersonalIntelligenceNode:
         self.model = model
         self.memory_agents = OperatingMemoryAgentPipeline(model=model)
 
+    def record_chat_memory_transition(
+        self, *, previous_markdown: str | None, next_markdown: str | None
+    ) -> MemoryDeletionFence:
+        """Record an owner-approved memory.md change. The host owns the document."""
+        self.write_barrier.await_settled()
+        fence = self.deletion_fence.record_transition(
+            previous_markdown=previous_markdown, next_markdown=next_markdown
+        )
+        self.write_barrier.record_direct_commit()
+        return fence
+
+    def filter_chat_memory_recall(self, statements: list[str] | tuple[str, ...]) -> list[str]:
+        """Settle pending changes before filtering candidates against the durable fence."""
+        self.write_barrier.await_readable()
+        return self.deletion_fence.hydrate(force=True).filter_recalled_statements(statements)
+
     def process_memory_message(
         self,
         *,
@@ -201,17 +224,25 @@ class PersonalIntelligenceNode:
         observed_at: str = "2026-12-01T00:00:00+00:00",
         origin: str = "files",
         filename: str = "owner_turn.txt",
-        reserved_branches: tuple[tuple[str, str], ...] = (),
+        reserved_branches: tuple[tuple[str, str], ...] | None = None,
     ) -> MemoryPipelineTurnResult:
         """Execute the full 4-stage operating Memory Agent pipeline on an owner message."""
-        return self.memory_agents.process_owner_message(
+        self.write_barrier.await_readable()
+        effective_reserved = (
+            self.reserved_branches.reserved_pairs_for_prompt()
+            if reserved_branches is None
+            else reserved_branches
+        )
+        result = self.memory_agents.process_owner_message(
             message=message,
             node=self,
             observed_at=observed_at,
             origin=origin,
             filename=filename,
-            reserved_branches=reserved_branches,
+            reserved_branches=effective_reserved,
         )
+        self.write_barrier.record_direct_commit()
+        return result
 
     def capture_memory_turn(
         self,

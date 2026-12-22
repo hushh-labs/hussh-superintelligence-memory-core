@@ -9,9 +9,12 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from ..memory import (
+    CHAT_MESSAGE_MAX_CHARS,
     NON_EXTERNALIZABLE_DOMAINS,
     MemoryRefused,
     WikiSourceRef,
+    admit_chat_message,
+    is_memory_markdown_empty,
     mint_prefixed_id,
     strip_secret_spans,
 )
@@ -102,10 +105,11 @@ class OperatingMemoryAgentPipeline:
         }
 
     def segment(self, *, message: str, user_id: str = "owner") -> tuple[SegmentationOutput, AgentStageTelemetry]:
+        admitted_message = admit_chat_message(message, max_chars=CHAT_MESSAGE_MAX_CHARS)
         manifest = self._manifests["agent_memory_segmentation"]
         turn = self.model.generate_json(
             system_prompt=manifest.composed_system_prompt,
-            user_prompt=json.dumps({"user_id": user_id, "message": message}, sort_keys=True),
+            user_prompt=json.dumps({"user_id": user_id, "message": admitted_message}, sort_keys=True),
             schema_name="memory_segmentation",
             json_schema=SEGMENTATION_JSON_SCHEMA,
         )
@@ -243,8 +247,23 @@ class OperatingMemoryAgentPipeline:
         current_markdown: str,
         new_messages: list[dict[str, Any]],
         target_tokens: int = 2048,
+        forget_requested: bool = False,
     ) -> tuple[ChatMemoryProposal, AgentStageTelemetry]:
         manifest = self._manifests["agent_chat_memory_manager"]
+        # Empty-memory honesty: forgetting on an empty memory has nothing to remove, so return
+        # cleanly (`already_empty=True`) instead of calling the model or failing as an unsafe edit.
+        if forget_requested and is_memory_markdown_empty(current_markdown):
+            return (
+                ChatMemoryProposal(markdown=current_markdown, already_empty=True),
+                AgentStageTelemetry(
+                    agent_id=manifest.id,
+                    model_id=self.model.model_id,
+                    is_ci_test_double=self.model.is_ci_test_double,
+                    t_model_ms=0.0,
+                    total_tokens=0,
+                    schema_valid=True,
+                ),
+            )
         req = {
             "current_markdown": current_markdown,
             "new_messages": new_messages,
@@ -261,8 +280,9 @@ class OperatingMemoryAgentPipeline:
         cleaned_md, hits = strip_secret_spans(parsed.markdown)
         if hits > 0:
             raise MemoryRefused("CHAT_MEMORY_SECRET_REJECTED", "Credential span refused in memory.md proposal")
+        already_empty = is_memory_markdown_empty(current_markdown) and is_memory_markdown_empty(cleaned_md)
         return (
-            parsed.model_copy(update={"markdown": cleaned_md}),
+            parsed.model_copy(update={"markdown": cleaned_md, "already_empty": already_empty}),
             AgentStageTelemetry(
                 agent_id=manifest.id,
                 model_id=turn.model_id,
