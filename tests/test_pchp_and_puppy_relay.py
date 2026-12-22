@@ -326,3 +326,31 @@ def test_reserved_pkm_branches_sync_and_writer_enforcement() -> None:
                 item_path="calendar.next",
             )
         )
+
+
+def test_relay_counters_span_incarnations_in_both_directions() -> None:
+    phone, device = pair_local_puppy_relay(owner_id="owner_test")
+    seen = set()
+    ciphertexts = set()
+    for epoch in (1, 2, 5):
+        if epoch > 1:
+            for endpoint in (phone, device):
+                endpoint.rotate_incarnation_epoch(epoch)
+        for sender, receiver, kind in (
+            (phone, device, "inference.request"),
+            (device, phone, "inference.response"),
+        ):
+            payload = {"text": "same message"}
+            frame = sender.seal_frame(kind, payload)
+            aad = frame["aad"]
+            pair = (sender.frame_key, deterministic_nonce(aad["dir"], aad["seq"]))
+            if pair in seen:
+                pytest.fail("Relay reused an encryption input across incarnations")
+            seen.add(pair)
+            # Exclude the authentication tag, which also depends on the epoch.
+            body = base64.b64decode(frame["ciphertext_b64"])[:-16]
+            assert body not in ciphertexts
+            ciphertexts.add(body)
+            assert receiver.open_frame(frame) == (kind, payload)
+            with pytest.raises(PuppyRelayError, match="RELAY_REPLAY_DETECTED"):
+                receiver.open_frame(frame)

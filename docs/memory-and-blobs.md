@@ -44,7 +44,16 @@ Every raw file and compiled memory artifact lives in the same content-addressed 
 Every stored blob, Wiki page revision, and PKM document is encrypted before touching disk (`HCE1` header + 96-bit nonce + AES-256-GCM ciphertext authenticated with canonical object-path AAD).
 
 - **Per-Item Key Isolation & Prefix-Scoped Storage:** Each item receives an independent 256-bit per-item encryption key (`DEK`) tracked in `OwnerKeyCustody`, stored under owner-scoped object prefixes (`blobs/`, `wiki/heads/`, `pkm/`, `memory/deletion-fence.hce`).
-- **O(1) Cryptographic Erasure (`forget`) & Deletion-Fence Hydration:** Forgetting a blob or Wiki claim shreds the item's key epochs (`CUSTODY_KEY_ERASED`), deletes the ciphertext object, writes an immutable `wtb_*` tombstone, advances the encrypted hash-only `MemoryDeletionFence` so removed facts stay suppressed across restarts, and marks downstream PKM projections `stale` (`exposure_eligibility = False`). Even if raw backup ciphertext is later recovered from disk, decryption fails permanently.
+- **Blob erasure.** `forget_blob` destroys the blob key, deletes the ciphertext and records a `wtb_*` tombstone in the current store instance.
+- **Wiki erasure.** `forget_page` destroys the page and compiled Markdown blob keys, deletes the page head and compiled blob, and notifies registered claim invalidation hooks. The PKM hook marks affected projections stale. For individual claims, `WikiMaintenanceRunner.propagate_forget` handles grant pins and claim retraction separately.
+
+### Chat memory deletion
+
+Blob contents, Wiki pages and claim summaries never feed the chat deletion fence automatically. If the same fact appears in `memory.md`, the owner must also remove it there.
+
+The Chat Memory Manager proposes a replacement. The host owns the document and calls `PersonalIntelligenceNode.record_chat_memory_transition(previous_markdown=before, next_markdown=after)` for an approved change. Supply both complete documents, using `None` for a full deletion. This call persists the fence only. On a generation conflict, reload the current state and reconcile before retrying. Use `filter_chat_memory_recall(statements)` before returning recalled chat statements. It waits for queued writes and checks the latest encrypted fence.
+
+The fence compares fact lines after stripping bullet markers and skipping headings, blank lines and page markers. It stores owner-scoped hashes of distinctive tokens and values after a colon. Matching is lexical and can miss paraphrases or facts with no distinctive tokens. The encrypted object holds the **newest 128 fingerprints** across all deletion epochs. Each additional entry evicts the oldest, including during a large single deletion. Evicted entries no longer suppress recall. Matching tokens in an approved replacement can also retire an entry. Restart recovery requires both the persisted object store and restored owner key custody.
 
 ## 2. Personal Wiki Autowriter and Global Supersession
 

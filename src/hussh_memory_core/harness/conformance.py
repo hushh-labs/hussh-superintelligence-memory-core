@@ -53,7 +53,7 @@ def current_peak_rss_mb() -> float:
 
 
 def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any]:
-    """Execute all 12 core architectural & security gates and measure `T_model` vs `T_commit` separately."""
+    """Execute all 16 core architectural & security gates and measure `T_model` vs `T_commit` separately."""
     active_model: LocalModelPort = model or DeterministicCiDoubleModel()
     custody = OwnerKeyCustody(owner_id="owner_arjun_01")
     cas = InMemoryCasStore()
@@ -553,15 +553,18 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
     # RYOW barrier + durable encrypted deletion-fence hydration across simulated restart
     ryow_settled_flag: list[bool] = []
     pipe_node.write_barrier.schedule_pending(lambda: ryow_settled_flag.append(True))
-    pipe_node.write_barrier.await_settled()
-    pipe_node.deletion_fence.record_transition(
+    pipe_node.record_chat_memory_transition(
         previous_markdown="# memory.md\n- Favourite flower: marigold\n- City: Bengaluru\n",
         next_markdown="# memory.md\n- City: Bengaluru\n",
     )
     pipe_node.deletion_fence.clear_cache()
+    recalled = pipe_node.filter_chat_memory_recall(
+        ["Owner's favourite flower is marigold.", "Owner lives in Bengaluru."]
+    )
     hydrated_fence = pipe_node.deletion_fence.hydrate()
     fence_hydrated_ok = (
-        hydrated_fence.epoch == 1
+        recalled == ["Owner lives in Bengaluru."]
+        and hydrated_fence.epoch == 1
         and hydrated_fence.matches_text("Owner's favourite flower is marigold.")
         and not hydrated_fence.matches_text("Owner lives in Bengaluru.")
     )

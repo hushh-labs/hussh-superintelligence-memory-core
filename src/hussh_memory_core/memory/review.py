@@ -6,24 +6,28 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
+from collections import deque
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal
 
 from ..custody import CustodyRefused, OwnerKeyCustody
-from .cas import ABSENT, CasObjectStore
+from .cas import CasObjectStore, ObjectVersion
 from .contracts import MemoryRefused
 
 # Bounded single chat message ceiling matching production long-paste support.
 CHAT_MESSAGE_MAX_CHARS = 64_000
 MEMORY_FACT_MAX_CHARS = 300
 MEMORY_REVIEW_MAX_OPS = 5
+# Retain the newest 128 fingerprints, evicting the oldest first, even within one epoch.
 MAX_DELETION_FENCE_ENTRIES = 128
 
 NOTHING_TO_SAVE = "NOTHING_TO_SAVE"
 PKM_MEMORY_PROPOSAL_TYPE = "pkm_memory_proposal"
 _DOMAIN_MAX_CHARS = 64
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
 _MARKER_LINE_RE = re.compile(r"^\s*<!--\s*PAGE:.*?-->\s*$")
 _HEADING_LINE_RE = re.compile(r"^\s*#{1,6}\s+")
 _FENCE_STOPWORDS: frozenset[str] = frozenset(
@@ -150,24 +154,35 @@ def admit_chat_message(text: str, *, max_chars: int = CHAT_MESSAGE_MAX_CHARS) ->
 # ---------------------------------------------------------------------------
 
 
+def _tokens(text: str) -> Iterator[str]:
+    """Keep letters, combining marks and numbers together across writing systems."""
+    normalized = unicodedata.normalize("NFC", text.lower())
+    start = 0
+    for index, char in enumerate(normalized):
+        if unicodedata.category(char)[0] not in {"L", "M", "N"}:
+            if start < index:
+                yield normalized[start:index]
+            start = index + 1
+    if start < len(normalized):
+        yield normalized[start:]
+
+
 def _extract_all_tokens(text: str) -> set[str]:
-    return {tok for tok in _TOKEN_RE.findall(text.lower()) if len(tok) >= 2 or tok.isdigit()}
+    return {tok for tok in _tokens(text) if len(tok) >= 2 or tok.isdigit()}
+
+
+def _specific_enough(token: str, min_length: int) -> bool:
+    # Short non-ASCII words can carry the entire value, e.g. Bengali আম.
+    return (
+        len(token) >= (min_length if token.isascii() else 2)
+        or any(ch.isdigit() for ch in token)
+    )
 
 
 def _meaningful_tokens(text: str) -> list[str]:
-    seen: list[str] = []
-    for tok in _TOKEN_RE.findall(text.lower()):
-        if tok in _FENCE_STOPWORDS:
-            continue
-        if len(tok) < 3 and not any(ch.isdigit() for ch in tok):
-            continue
-        if tok not in seen:
-            seen.append(tok)
-    return seen
-
-
-def _is_specific_single_token(token: str) -> bool:
-    return len(token) >= 4 or any(ch.isdigit() for ch in token)
+    return list(dict.fromkeys(
+        tok for tok in _tokens(text) if tok not in _FENCE_STOPWORDS and _specific_enough(tok, 3)
+    ))
 
 
 def _hash_token(owner_id: str, token: str) -> str:
@@ -345,12 +360,12 @@ def compute_next_deletion_fence(
         if ":" in line:
             _, _, value_part = line.partition(":")
             raw_val = [t for t in _meaningful_tokens(value_part) if t not in next_all_tokens]
-            if len(raw_val) >= 2 or (len(raw_val) == 1 and _is_specific_single_token(raw_val[0])):
+            if len(raw_val) >= 2 or (len(raw_val) == 1 and _specific_enough(raw_val[0], 4)):
                 value_distinctive = raw_val[:8]
         token_list: list[str] = []
         if len(distinctive) >= 2:
             token_list = distinctive[:12]
-        elif len(distinctive) == 1 and _is_specific_single_token(distinctive[0]):
+        elif len(distinctive) == 1 and _specific_enough(distinctive[0], 4):
             token_list = distinctive
         if not token_list and not value_distinctive:
             continue
@@ -388,11 +403,13 @@ class EncryptedDeletionFenceStore:
         """Load and cache the owner's durable encrypted deletion fence from CAS storage."""
         if not force and self._cached is not None:
             return self._cached
+        self._cached, _ = self._read_versioned()
+        return self._cached
+
+    def _read_versioned(self) -> tuple[MemoryDeletionFence, ObjectVersion]:
         raw, ver = self.store.get_with_generation(self.FENCE_OBJECT_PATH)
         if raw is None or ver.is_absent:
-            fence = MemoryDeletionFence(owner_id=self.custody.owner_id)
-            self._cached = fence
-            return fence
+            return MemoryDeletionFence(owner_id=self.custody.owner_id), ver
         try:
             opened = self.custody.open(
                 namespace="memory",
@@ -406,8 +423,7 @@ class EncryptedDeletionFenceStore:
             json.loads(opened.decode("utf-8")),
             owner_id=self.custody.owner_id,
         )
-        self._cached = fence
-        return fence
+        return fence, ver
 
     def record_transition(
         self,
@@ -416,22 +432,21 @@ class EncryptedDeletionFenceStore:
         next_markdown: str | None,
     ) -> MemoryDeletionFence:
         """Compute and atomically persist the next hash-only deletion fence via CAS."""
-        current = self.hydrate(force=True)
+        current, expected = self._read_versioned()
         updated = compute_next_deletion_fence(
             owner_id=self.custody.owner_id,
             previous_fence=current,
             previous_markdown=previous_markdown,
             next_markdown=next_markdown,
         )
-        _, ver = self.store.get_with_generation(self.FENCE_OBJECT_PATH)
         sealed = self.custody.seal(
             namespace="memory",
             item_id=self.FENCE_ITEM_ID,
             object_path=self.FENCE_OBJECT_PATH,
             plaintext=json.dumps(updated.to_record(), sort_keys=True, separators=(",", ":")).encode("utf-8"),
         )
-        expected = ABSENT if ver.is_absent else ver
         if self.store.put_if_generation(self.FENCE_OBJECT_PATH, sealed, expected) is None:
+            self.clear_cache()
             raise MemoryRefused("MEMORY_FENCE_CAS_CONFLICT", self.FENCE_OBJECT_PATH)
         self._cached = updated
         return updated
@@ -452,7 +467,7 @@ class MemoryWriteBarrier:
     """
 
     committed_seq: int = 0
-    _pending_callbacks: list[Callable[[], None]] = field(default_factory=list, repr=False)
+    _pending_callbacks: deque[Callable[[], None]] = field(default_factory=deque, repr=False)
 
     @property
     def has_pending_writes(self) -> bool:
@@ -470,8 +485,9 @@ class MemoryWriteBarrier:
     def await_settled(self) -> int:
         """Promote and flush every queued memory mutation before Turn N+1 reads `memory.md`."""
         while self._pending_callbacks:
-            cb = self._pending_callbacks.pop(0)
-            cb()
+            # Callbacks must be retry-safe. A failure keeps the head and blocks later writes.
+            self._pending_callbacks[0]()
+            self._pending_callbacks.popleft()
             self.committed_seq += 1
         return self.committed_seq
 
@@ -667,6 +683,7 @@ def apply_transactional_memory_review(
     through_seq: int,
     records_count: int,
     reason: ReviewReason = "close",
+    transaction: AbstractContextManager[object] | None = None,
     on_remember: Callable[[str], None] | None = None,
     on_supersede: Callable[[str, str], None] | None = None,
     on_forget: Callable[[str], None] | None = None,
@@ -677,6 +694,10 @@ def apply_transactional_memory_review(
     pass aborts: zero operations are written (including additive `remember` and `propose_pkm_fact`
     items from the same pass) and `checkpoint_seq` remains `None` so an authorized door can still
     process those unreviewed records without losing the correction.
+
+    Multiple writes require a transaction enclosing every callback on the same backend.
+    It must roll back on failure and commit on successful exit. A standalone callback
+    must itself be atomic. Callback and commit failures propagate without a checkpoint.
     """
     effective = policy if policy is not None else MemoryReviewPolicy()
     ops = sink.counts()
@@ -715,16 +736,34 @@ def apply_transactional_memory_review(
             pkm_proposals=(),
         )
 
-    if effective.may_retire:
-        for old_id, corrected_text in sink.supersedes:
-            if on_supersede is not None:
+    # Snapshot the approved operations before invoking caller code.
+    supersedes = tuple(sink.supersedes)
+    forgets = tuple(sink.forgets)
+    remembers = tuple(sink.remembers)
+    proposals = tuple(dict(p) for p in sink.pkm_proposals)
+    if (
+        (supersedes and on_supersede is None)
+        or (forgets and on_forget is None)
+        or (remembers and on_remember is None)
+    ):
+        raise MemoryRefused("MEMORY_REVIEW_HANDLER_REQUIRED", "Missing mutation callback")
+    if len(supersedes) + len(forgets) + len(remembers) > 1 and transaction is None:
+        raise MemoryRefused("MEMORY_REVIEW_TRANSACTION_REQUIRED", "Multiple writes need one transaction")
+
+    completed = False
+    with transaction if transaction is not None else nullcontext():
+        if on_supersede is not None:
+            for old_id, corrected_text in supersedes:
                 on_supersede(old_id, corrected_text)
-        for old_id in sink.forgets:
-            if on_forget is not None:
+        if on_forget is not None:
+            for old_id in forgets:
                 on_forget(old_id)
-    for text in sink.remembers:
         if on_remember is not None:
-            on_remember(text)
+            for text in remembers:
+                on_remember(text)
+        completed = True
+    if not completed:
+        raise MemoryRefused("MEMORY_REVIEW_ABORTED", "Transaction suppressed a write failure")
 
     return MemoryReviewResult(
         outcome="applied",
@@ -733,5 +772,5 @@ def apply_transactional_memory_review(
         records=records_count,
         ops=ops,
         checkpoint_seq=through_seq,
-        pkm_proposals=tuple(dict(p) for p in sink.pkm_proposals),
+        pkm_proposals=proposals,
     )

@@ -19,6 +19,7 @@ from ..memory import (
     EncryptedPkmStore,
     EncryptedWikiLibrary,
     InMemoryCasStore,
+    MemoryDeletionFence,
     MemoryWriteBarrier,
     WikiClaim,
     WikiMaintenanceRunner,
@@ -199,6 +200,22 @@ class PersonalIntelligenceNode:
         self.data_door = PchpDataDoor(custody=self.custody, wiki=self.wiki, pkm=self.pkm)
         self.model = model
         self.memory_agents = OperatingMemoryAgentPipeline(model=model)
+
+    def record_chat_memory_transition(
+        self, *, previous_markdown: str | None, next_markdown: str | None
+    ) -> MemoryDeletionFence:
+        """Record an owner-approved memory.md change. The host owns the document."""
+        self.write_barrier.await_settled()
+        fence = self.deletion_fence.record_transition(
+            previous_markdown=previous_markdown, next_markdown=next_markdown
+        )
+        self.write_barrier.record_direct_commit()
+        return fence
+
+    def filter_chat_memory_recall(self, statements: list[str] | tuple[str, ...]) -> list[str]:
+        """Settle pending changes before filtering candidates against the durable fence."""
+        self.write_barrier.await_settled()
+        return self.deletion_fence.hydrate(force=True).filter_recalled_statements(statements)
 
     def process_memory_message(
         self,

@@ -123,7 +123,10 @@ class PuppyRelayEndpoint:
         return DIR_COMPUTER_TO_PHONE if self._is_requester_role else DIR_PHONE_TO_COMPUTER
 
     def rotate_incarnation_epoch(self, new_epoch: int) -> None:
-        """Advance incarnation epoch after pod replacement, immediately fencing prior-epoch frames."""
+        """Fence older frames while keeping both sequence counters for the life of this key.
+
+        A replacement that loses counter state must pair again with fresh session keys.
+        """
         if isinstance(new_epoch, bool) or not isinstance(new_epoch, int) or new_epoch <= self.epoch:
             raise PuppyRelayError(
                 "RELAY_INCARNATION_EPOCH_INVALID",
@@ -131,8 +134,6 @@ class PuppyRelayEndpoint:
                 ws_close_code=WS_CLOSE_POLICY_VIOLATION,
             )
         self.epoch = new_epoch
-        self._tx_seq = 0
-        self._rx_seq = 0
 
     def seal_frame(self, inner_type: str, payload: dict[str, Any]) -> dict[str, Any]:
         # Hard device-role invariant (`pod_puppy_relay.py`):
