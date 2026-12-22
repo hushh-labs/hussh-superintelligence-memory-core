@@ -40,12 +40,13 @@ src/hussh_memory_core/
 │   ├── blobs.py        # Unified EncryptedBlobStore (files, connector:*, wiki) + forget_blob
 │   ├── wiki.py         # Personal Wiki Autowriter, global supersession, hot.md, active recall
 │   ├── pkm.py          # Schema-flexible nested NoSQL PKM store, CAS revisions, sensitivity & conflict guards
+│   ├── review.py       # RYOW write barrier, encrypted deletion-fence hydration, AdditiveOnlyReviewSink, long-paste & empty-memory contracts
 │   └── maintenance.py  # WikiMaintenanceRunner: dedup, hot.md lint, 5-outcome forget propagation
 ├── pchp/
-│   ├── scope_registry.py # Sensitivity tier registry (fail-closed Tier 4 for unknown scopes)
+│   ├── scope_registry.py # Sensitivity tier registry (fail-closed Tier 4) + Reserved PKM Branch writer enforcement (v1)
 │   ├── ledger.py       # Hash-chained HMAC Transparency Log with tamper verification
 │   ├── data_door.py    # PchpDataDoor (CRT, HFG: token, SealedEnvelope, revocation, idempotency)
-│   └── puppy_relay.py  # Track B X25519 + HKDF-SHA256 + AES-256-GCM sealed phone-to-computer relay
+│   └── puppy_relay.py  # Track B X25519 + HKDF-SHA256 + AES-256-GCM relay with incarnation-epoch binding & 1008 device refusal
 ├── runtime/
 │   ├── local_model.py  # Loopback-only LocalModelPort, LM Studio JSON Schema client, optional ADK bridge
 │   └── agent_loop.py   # PersonalIntelligenceNode uniting Memory Agents, Maintenance, Custody, and PCHP

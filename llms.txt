@@ -4,7 +4,7 @@
 
 ## Ecosystem Surfaces
 
-- [hussh One Monorepo](https://github.com/hushh-labs/hushh-research): Flagship Personal Information Agent platform across Web, iOS, Android, GKE Confidential Sandbox, BYOC, and Local Puppy.
+- [hussh One Monorepo](https://github.com/hushh-labs/hushh-research): Flagship Personal Information Agent platform across Web, iOS, Android, gVisor Private Pods (Private Sandbox), BYOC, and Local Puppy.
 - [hussh Platform](https://www.hussh.si): Canonical public product and trust platform.
 - [hussh Wiki](https://wiki.hussh.si): Canonical brand identity rules and durable architectural records.
 
@@ -29,8 +29,8 @@
 
 - [src/hussh_memory_core/agents/](src/hussh_memory_core/agents/): `manifests/` (`pkm_memory_kernel.v3.md` + 6 operating YAML manifests), `contracts.py` (`MemoryPipelinePort`, typed Pydantic models & JSON Schemas), and `pipeline.py` (`OperatingMemoryAgentPipeline`).
 - [src/hussh_memory_core/custody.py](src/hussh_memory_core/custody.py): Per-item HKDF-SHA256 + AES-256-GCM envelope custody (`HCE1`) and O(1) key shredding.
-- [src/hussh_memory_core/memory/](src/hussh_memory_core/memory/): `cas.py`, `contracts.py`, `blobs.py`, `wiki.py`, `pkm.py`, and `maintenance.py` (`WikiMaintenanceRunner`).
-- [src/hussh_memory_core/pchp/](src/hussh_memory_core/pchp/): `scope_registry.py`, `ledger.py`, `data_door.py`, and `puppy_relay.py`.
+- [src/hussh_memory_core/memory/](src/hussh_memory_core/memory/): `cas.py`, `contracts.py`, `blobs.py`, `wiki.py`, `pkm.py`, `review.py` (RYOW barrier, encrypted deletion-fence hydration, `AdditiveOnlyReviewSink`), and `maintenance.py` (`WikiMaintenanceRunner`).
+- [src/hussh_memory_core/pchp/](src/hussh_memory_core/pchp/): `scope_registry.py` (PCHP tiers + `ReservedBranchRegistry`), `ledger.py`, `data_door.py`, and `puppy_relay.py` (incarnation-epoch binding & hard `1008` device-role refusal).
 - [src/hussh_memory_core/runtime/](src/hussh_memory_core/runtime/): `local_model.py` (`LmStudioLoopbackModel` + optional Google ADK `BaseLlm` bridge) and `agent_loop.py`.
 - [src/hussh_memory_core/harness/](src/hussh_memory_core/harness/): `conformance.py` and `blind_judge.py`.
 - [src/hussh_memory_core/cli.py](src/hussh_memory_core/cli.py): `hussh-memory` CLI (`conformance`, `agents-bench`, `demo`, `inspect`, `judge-issue`, `judge-score`).

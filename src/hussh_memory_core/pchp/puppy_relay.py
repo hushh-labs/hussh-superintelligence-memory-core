@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Track B Sealed Puppy Relay: X25519 + HKDF-SHA256 + AES-256-GCM Phone-to-Computer private hop."""
+"""Track B Sealed Puppy Relay: X25519 + HKDF-SHA256 + AES-256-GCM Phone/Pod-to-Computer private hop."""
 
 from __future__ import annotations
 
@@ -22,12 +22,29 @@ _KEY_INFO = b"hussh/puppy-envelope/aes256gcm/v1"
 _AAD_KEYS = frozenset({"v", "ownerId", "deviceId", "sessionId", "epoch", "seq", "dir", "innerType"})
 _MAX_INNER_BYTES = 1_048_576
 
+# Canonical WebSocket close codes aligned with the Private Pod Puppy Relay door (`pod_puppy_relay.py`).
+WS_CLOSE_NORMAL = 1000
+WS_CLOSE_GOING_AWAY = 1001
+WS_CLOSE_POLICY_VIOLATION = 1008
+RELAY_DEVICE_INFERENCE_REFUSAL_REASON = "a device answers, it does not ask"
+
+RelayRole = Literal["phone", "pod", "computer", "device"]
+_REQUESTER_ROLES: frozenset[str] = frozenset({"phone", "pod"})
+_DEVICE_ROLES: frozenset[str] = frozenset({"computer", "device"})
+
 
 class PuppyRelayError(PermissionError):
-    """Raised on failed key exchange, AAD mismatch, sequence replay, or direction violation."""
+    """Raised on failed key exchange, AAD/epoch mismatch, sequence replay, or device-role violation."""
 
-    def __init__(self, code: str, message: str = "") -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str = "",
+        *,
+        ws_close_code: int = WS_CLOSE_POLICY_VIOLATION,
+    ) -> None:
         self.code = code
+        self.ws_close_code = ws_close_code
         super().__init__(f"{code}: {message}" if message else code)
 
 
@@ -71,9 +88,9 @@ def deterministic_nonce(direction: str, seq: int) -> bytes:
 
 @dataclass
 class PuppyRelayEndpoint:
-    """Stateful endpoint (`phone` or `computer`) enforcing monotonic sequence & direction rules."""
+    """Stateful endpoint (`phone`/`pod` or `computer`/`device`) enforcing incarnation-epoch, replay & direction rules."""
 
-    role: Literal["phone", "computer"]
+    role: RelayRole
     owner_id: str
     device_id: str
     session_id: str
@@ -82,21 +99,51 @@ class PuppyRelayEndpoint:
     _tx_seq: int = 0
     _rx_seq: int = 0
 
+    def __post_init__(self) -> None:
+        if self.role not in (_REQUESTER_ROLES | _DEVICE_ROLES):
+            raise PuppyRelayError("RELAY_ROLE_INVALID", f"Unsupported relay role {self.role!r}")
+        if isinstance(self.epoch, bool) or not isinstance(self.epoch, int) or self.epoch < 1:
+            raise PuppyRelayError("RELAY_INCARNATION_EPOCH_INVALID", "Incarnation epoch must be positive int")
+
+    @property
+    def incarnation_epoch(self) -> int:
+        """Pod or relay incarnation epoch bound in canonical AAD; bumped on every pod replacement."""
+        return self.epoch
+
+    @property
+    def _is_requester_role(self) -> bool:
+        return self.role in _REQUESTER_ROLES
+
     @property
     def _outbound_dir(self) -> str:
-        return DIR_PHONE_TO_COMPUTER if self.role == "phone" else DIR_COMPUTER_TO_PHONE
+        return DIR_PHONE_TO_COMPUTER if self._is_requester_role else DIR_COMPUTER_TO_PHONE
 
     @property
     def _inbound_dir(self) -> str:
-        return DIR_COMPUTER_TO_PHONE if self.role == "phone" else DIR_PHONE_TO_COMPUTER
+        return DIR_COMPUTER_TO_PHONE if self._is_requester_role else DIR_PHONE_TO_COMPUTER
+
+    def rotate_incarnation_epoch(self, new_epoch: int) -> None:
+        """Advance incarnation epoch after pod replacement, immediately fencing prior-epoch frames."""
+        if isinstance(new_epoch, bool) or not isinstance(new_epoch, int) or new_epoch <= self.epoch:
+            raise PuppyRelayError(
+                "RELAY_INCARNATION_EPOCH_INVALID",
+                f"New incarnation epoch {new_epoch!r} must exceed current epoch {self.epoch}",
+                ws_close_code=WS_CLOSE_POLICY_VIOLATION,
+            )
+        self.epoch = new_epoch
+        self._tx_seq = 0
+        self._rx_seq = 0
 
     def seal_frame(self, inner_type: str, payload: dict[str, Any]) -> dict[str, Any]:
-        # Security invariant from main project (`pod_puppy_relay.py`):
-        # Trusted computer NEVER initiates an inference request; it only answers.
-        if self.role == "computer" and inner_type == "inference.request":
+        # Hard device-role invariant (`pod_puppy_relay.py`):
+        # A trusted computer/device NEVER initiates `inference.request`; it only answers.
+        if not self._is_requester_role and (
+            inner_type == "inference.request" or str(payload.get("type") or "") == "inference.request"
+        ):
             raise PuppyRelayError(
                 "RELAY_DIRECTION_VIOLATION",
-                "Computer endpoint cannot emit inference.request frames",
+                RELAY_DEVICE_INFERENCE_REFUSAL_REASON,
+                ws_close_code=WS_CLOSE_POLICY_VIOLATION,
             )
         raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         if len(raw) > _MAX_INNER_BYTES:
@@ -137,19 +184,25 @@ class PuppyRelayEndpoint:
             aad_dict["ownerId"] != self.owner_id
             or aad_dict["deviceId"] != self.device_id
             or aad_dict["sessionId"] != self.session_id
-            or aad_dict["epoch"] != self.epoch
         ):
             raise PuppyRelayError("RELAY_SESSION_BINDING_MISMATCH", "Frame bound to foreign session/device")
+        if aad_dict["epoch"] != self.epoch:
+            raise PuppyRelayError(
+                "RELAY_INCARNATION_EPOCH_MISMATCH",
+                f"Frame incarnation epoch {aad_dict['epoch']} != active epoch {self.epoch}",
+                ws_close_code=WS_CLOSE_POLICY_VIOLATION,
+            )
 
         seq = int(aad_dict["seq"])
         if seq <= self._rx_seq:
             raise PuppyRelayError("RELAY_REPLAY_DETECTED", f"Sequence {seq} <= last seen {self._rx_seq}")
 
         inner_type = str(aad_dict["innerType"])
-        if self.role == "phone" and inner_type == "inference.request":
+        if self._is_requester_role and inner_type == "inference.request":
             raise PuppyRelayError(
                 "RELAY_DIRECTION_VIOLATION",
-                "Phone refused injected inference.request from computer endpoint",
+                RELAY_DEVICE_INFERENCE_REFUSAL_REASON,
+                ws_close_code=WS_CLOSE_POLICY_VIOLATION,
             )
 
         nonce = deterministic_nonce(self._inbound_dir, seq)
@@ -159,8 +212,16 @@ class PuppyRelayEndpoint:
         except (InvalidTag, ValueError) as exc:
             raise PuppyRelayError("RELAY_AUTH_FAILED", "Sealed frame failed AES-GCM authentication") from exc
 
+        decoded = json.loads(plaintext.decode("utf-8"))
+        if self._is_requester_role and isinstance(decoded, dict) and str(decoded.get("type") or "") == "inference.request":
+            raise PuppyRelayError(
+                "RELAY_DIRECTION_VIOLATION",
+                RELAY_DEVICE_INFERENCE_REFUSAL_REASON,
+                ws_close_code=WS_CLOSE_POLICY_VIOLATION,
+            )
+
         self._rx_seq = seq
-        return inner_type, json.loads(plaintext.decode("utf-8"))
+        return inner_type, decoded
 
 
 def pair_local_puppy_relay(

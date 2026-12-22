@@ -43,8 +43,8 @@ Every raw file and compiled memory artifact lives in the same content-addressed 
 
 Every stored blob, Wiki page revision, and PKM document is encrypted before touching disk (`HCE1` header + 96-bit nonce + AES-256-GCM ciphertext authenticated with canonical object-path AAD).
 
-- **Per-Item Key Isolation:** Each item receives an independent 256-bit per-item encryption key (`DEK`) tracked in `OwnerKeyCustody`.
-- **O(1) Cryptographic Erasure (`forget`):** Forgetting a blob or Wiki claim shreds the item's key epochs (`CUSTODY_KEY_ERASED`), deletes the ciphertext object, writes an immutable `wtb_*` tombstone, and marks downstream PKM projections `stale` (`exposure_eligibility = False`). Even if raw backup ciphertext is later recovered from disk, decryption fails permanently.
+- **Per-Item Key Isolation & Prefix-Scoped Storage:** Each item receives an independent 256-bit per-item encryption key (`DEK`) tracked in `OwnerKeyCustody`, stored under owner-scoped object prefixes (`blobs/`, `wiki/heads/`, `pkm/`, `memory/deletion-fence.hce`).
+- **O(1) Cryptographic Erasure (`forget`) & Deletion-Fence Hydration:** Forgetting a blob or Wiki claim shreds the item's key epochs (`CUSTODY_KEY_ERASED`), deletes the ciphertext object, writes an immutable `wtb_*` tombstone, advances the encrypted hash-only `MemoryDeletionFence` so removed facts stay suppressed across restarts, and marks downstream PKM projections `stale` (`exposure_eligibility = False`). Even if raw backup ciphertext is later recovered from disk, decryption fails permanently.
 
 ## 2. Personal Wiki Autowriter and Global Supersession
 
@@ -62,7 +62,8 @@ While the Personal Wiki excels at readable synthesis and citations, downstream a
 
 | Safety Fence | Trigger Condition | Enforced Behavior |
 | :--- | :--- | :--- |
-| **Sensitivity Segregation (`NON_EXTERNALIZABLE_DOMAINS`)** | Target domain is `one_memory`, `one_wiki`, `secrets`, `runtime_secrets`, `wallet`, `device_intent`, `consent`, `identity`, or `financial` | Blocked from external Wiki claim targets and PCHP scope bindings (`PKM_DOMAIN_NON_EXTERNALIZABLE`); stays strictly under local owner custody |
+| **Sensitivity Segregation (`NON_EXTERNALIZABLE_DOMAINS`)** | Target domain is `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `secrets`, `runtime_secrets`, `wallet`, `device_intent`, `consent`, `identity`, or `financial` | Blocked from external Wiki claim targets and PCHP scope bindings (`PKM_DOMAIN_NON_EXTERNALIZABLE`); stays strictly under local owner custody |
+| **Reserved PKM Branch Guard (`ReservedBranchRegistry`)** | Write targets a feature-owned branch (`identity._private_agent_preferences`, `wallet.*`, `financial.*`, etc.) from an unlisted or `memory_agent` writer | Refused fail-closed (`PKM_RESERVED_BRANCH_WRITER_FORBIDDEN` or `PKM_WRITER_UNKNOWN`); chat agents reroute facts into `agent_memory_sibling` |
 | **Specialist Authority Guard** | An authoritative `specialist` record already holds a different value at `(domain, item_path)` | Wiki projection refuses to overwrite the specialist record and writes a `state="conflicted"` receipt (`exposure_eligibility = False`) |
 | **Anti-Broadening Consent Fence** | An active PCHP grant already covers `domain`, and the Autowriter discovers a brand-new leaf under that domain | New leaf is saved with `state="private_candidate"` and `exposure_eligibility = False` so existing external grants can never silently widen to newly captured personal facts |
 | **Secret Sanitization** | Claim text or structured value contains raw API keys, private key material, or `HFG:` capability handles | Rejected prior to persistence (`WIKI_SECRET_REJECTED` / `PKM_SECRET_REJECTED`) |

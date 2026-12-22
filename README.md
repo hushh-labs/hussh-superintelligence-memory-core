@@ -68,9 +68,9 @@ Every building block below is `Live` today and directly tested by the local conf
 
 | Building Block | Plain-English Role & Guarantee |
 | :--- | :--- |
-| **[Six Memory Agents](docs/memory-agents.md)** | Read incoming files and chat, separate lasting facts from temporary commands, merge updates, tag sensitive details local-only, and clean up duplicates automatically. |
-| **[Encrypted Storage & Personal Wiki](docs/memory-and-blobs.md)** | Encrypt every uploaded file, connector snapshot, and compiled wiki note with its own key (`HCE1`), replace outdated facts cleanly, and shred keys permanently on `forget`. |
-| **[Consent Door & Private Relay](docs/pchp-and-puppy-relay.md)** | Require explicit owner approval (**PCHP** consent handshake) before sharing specific fields, record every external read in a tamper-evident ledger, and relay heavier tasks privately to your paired computer. |
+| **[Six Memory Agents](docs/memory-agents.md)** | Read incoming files and chat (including long pastes up to 64,000 characters), separate lasting facts from temporary commands, merge updates behind a Read-Your-Own-Writes barrier, enforce retire-or-abort transactional review, and keep sensitive details local-only. |
+| **[Encrypted Storage & Personal Wiki](docs/memory-and-blobs.md)** | Encrypt every uploaded file, connector snapshot, and compiled wiki note with its own key (`HCE1`) inside prefix-scoped object storage, hydrate durable hash-only deletion fences across restarts, and shred keys permanently on `forget`. |
+| **[Consent Door & Private Relay](docs/pchp-and-puppy-relay.md)** | Require explicit owner approval (**PCHP** consent handshake) before sharing specific fields, enforce reserved PKM branch writers, record every external read in a tamper-evident ledger, and relay heavier tasks privately over incarnation-epoch-bound `X25519` frames with hard `1008` device-role enforcement. |
 | **[Local-Only Model Runtime](docs/extension-guide.md)** | Connect strictly to a local open-weight model (`localhost` / LM Studio) with zero cloud fallbacks and measure model latency separately from storage encryption speed. |
 | **[Two-Layer Evaluation Harness](docs/harness-and-tracks.md)** | Check 16 security and memory rules automatically, then grade answer accuracy with a blind judge using hidden control cases that invalidate flawed runs. |
 
@@ -114,7 +114,7 @@ Modern smartphones (8 GB to 12 GB iOS devices and 12 GB to 16 GB Android flagshi
 
 | Surface | Role in the hussh Ecosystem |
 | :--- | :--- |
-| **[hussh One (`hushh-labs/hushh-research`)](https://github.com/hushh-labs/hushh-research)** | Flagship Personal Information Agent across Web, iOS, Android, Confidential Sandbox, BYOC, and Local Puppy. Local-model improvements verified here drop directly back into **One**. |
+| **[hussh One (`hushh-labs/hushh-research`)](https://github.com/hushh-labs/hushh-research)** | Flagship Personal Information Agent across Web, iOS, Android, gVisor Private Pods (Private Sandbox), BYOC, and Local Puppy. Local-model improvements verified here drop directly back into **One**. |
 | **[hussh Platform (`hussh.si`)](https://www.hussh.si)** | Public product surface for personal information custody, explicit consent, and private agent orchestration. |
 | **[hussh Wiki (`wiki.hussh.si`)](https://wiki.hussh.si)** | Canonical architectural standards, brand rules, and living records across **hussh**. |
 

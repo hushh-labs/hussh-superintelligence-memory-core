@@ -6,10 +6,13 @@ from __future__ import annotations
 import pytest
 
 from hussh_memory_core import (
+    CHAT_MESSAGE_MAX_CHARS,
     OPERATING_MEMORY_AGENT_IDS,
     DeterministicCiDoubleModel,
     MemoryRefused,
     PersonalIntelligenceNode,
+    admit_chat_message,
+    is_memory_markdown_empty,
     list_agent_manifests,
     load_memory_kernel,
 )
@@ -20,6 +23,12 @@ def test_all_six_operating_memory_manifests_and_kernel_load() -> None:
     kernel = load_memory_kernel()
     assert "Shared PKM memory kernel v3" in kernel
     assert "Possessing memory is never permission to publish or share it" in kernel
+    assert "Read-Your-Own-Writes (RYOW)" in kernel
+    assert "Durable deletion fences" in kernel
+    assert "Transactional memory review (retire-or-abort)" in kernel
+    assert "Empty-memory honesty" in kernel
+    assert "64,000 characters" in kernel
+    assert "⟦secret:<id> <label>⟧" in kernel
 
     manifests = list_agent_manifests()
     assert tuple(m.id for m in manifests) == OPERATING_MEMORY_AGENT_IDS
@@ -80,3 +89,35 @@ def test_chat_stm_cutoff_mismatch_refused_and_cli_agents_bench_succeeds() -> Non
     assert exc_info.value.code == "STM_CUTOFF_MISMATCH"
 
     assert cli_main(["agents-bench"]) == 0
+
+
+def test_empty_memory_forget_honesty_and_long_paste_limits() -> None:
+    empty_v2 = "<!-- PAGE: memory -->\n# memory.md\n<!-- PAGE: identity -->\n# identity.md\n<!-- PAGE: soul -->\n# soul.md\n"
+    assert is_memory_markdown_empty(empty_v2) is True
+    assert is_memory_markdown_empty(empty_v2 + "- Preferred name: Arjun\n") is False
+
+    # Model would raise if invoked; empty-memory forget returns cleanly without calling the model
+    def _must_not_call(*_args: object, **_kwargs: object) -> dict[str, str]:
+        raise AssertionError("Model should not be called for forget on an empty memory")
+
+    node = PersonalIntelligenceNode(
+        owner_id="owner_empty_mem",
+        model=DeterministicCiDoubleModel(scripted_by_schema={"chat_memory_manager": _must_not_call}),
+    )
+    proposal, tel = node.memory_agents.consolidate_chat_memory(
+        current_markdown=empty_v2,
+        new_messages=[{"role": "user", "content": "Forget my favourite colour."}],
+        forget_requested=True,
+    )
+    assert proposal.already_empty is True
+    assert proposal.markdown == empty_v2
+    assert tel.total_tokens == 0
+
+    # Long paste up to CHAT_MESSAGE_MAX_CHARS (64,000) succeeds; 64,001 or NUL fails closed
+    assert len(admit_chat_message("a" * CHAT_MESSAGE_MAX_CHARS)) == CHAT_MESSAGE_MAX_CHARS
+    with pytest.raises(MemoryRefused) as too_long:
+        node.memory_agents.segment(message="a" * (CHAT_MESSAGE_MAX_CHARS + 1))
+    assert too_long.value.code == "MEMORY_MESSAGE_TOO_LONG"
+    with pytest.raises(MemoryRefused) as nul_err:
+        admit_chat_message("valid\x00injected")
+    assert nul_err.value.code == "MEMORY_MESSAGE_INVALID"

@@ -18,6 +18,7 @@ NON_EXTERNALIZABLE_DOMAINS: frozenset[str] = frozenset(
     {
         "one_memory",
         "one_todos",
+        "one_living_sources",
         "source_library",
         "one_wiki",
         "secrets",

@@ -440,6 +440,7 @@ class ChatMemoryProposal(BaseModel):
 
     markdown: str
     contract_version: int = 1
+    already_empty: bool = False
 
 
 CHAT_MEMORY_JSON_SCHEMA: dict[str, Any] = {

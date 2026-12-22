@@ -36,7 +36,7 @@ class PchpRefused(PermissionError):
 
 
 class PchpHandshakeRequest(BaseModel):
-    """Channel-agnostic counterparty knock asking for scoped access (email, A2A, web, or device)."""
+    """Channel-agnostic counterparty knock asking for scoped access (email, peer agent, web, or device)."""
 
     model_config = ConfigDict(frozen=True)
 

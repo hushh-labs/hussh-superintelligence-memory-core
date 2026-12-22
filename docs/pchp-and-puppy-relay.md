@@ -1,4 +1,4 @@
-# PCHP Information Door and Sealed Puppy Relay
+# PCHP Information Door, gVisor Private Pod Custody, and Sealed Puppy Relay
 
 [Documentation Hub](README.md) · [Previous: Memory & Unified Blobs](memory-and-blobs.md) · [Next: Evaluation Harness & Tracks](harness-and-tracks.md)
 
@@ -6,7 +6,7 @@
 
 **PCHP** (*Personal Consent Handshake Protocol*, `pchp/2026-07-12 v0.1.0`) is **"SSH for humans"**: the single channel-agnostic consent authority sitting between an owner's encrypted Memory Core and every external counterparty.
 
-Whether an outside party knocks through an email thread, an agent-to-agent (`A2A`) request, or a web verifier, the core enforces the exact same cryptographic handshake, scoped disclosure, and tamper-evident receipt chain.
+Whether an outside party knocks through an email thread, a peer personal agent request, or a web verifier, the core enforces the exact same cryptographic handshake, scoped disclosure, reserved PKM branch fencing, and tamper-evident receipt chain.
 
 ## PCHP Handshake Sequence
 
@@ -40,35 +40,48 @@ sequenceDiagram
 | **Sealed Envelope** | Ephemeral AES-256-GCM scoped disclosure payload | Carries only approved, `exposure_eligibility = True` facts with `WikiSourceRef` citations plus explicit `missing_scopes` so models never fabricate absent values |
 | **Transparency Log** | Append-only hash-chained audit ledger | Every `GRANT`, `READ`, and `REVOKE` entry links `sha256(prev_hash \|\| "\n" \|\| canonical_payload)` + owner HMAC signature; any single-byte edit breaks `verify_chain()` |
 
-## 2. Fail-Closed Sensitivity Segregation and Privacy Guarantees
+## 2. Fail-Closed Scopes, Reserved PKM Branches, and Privacy Guarantees
 
 1. **Unregistered Scopes Fail Closed to Tier 4:** Any requested scope absent from the explicit scope registry automatically resolves to Tier 4 (`CONSENT_REQUIRED`, never auto-disclosed).
-2. **Non-Externalizable Local-Only Domains:** Sensitive domains (`secrets`, `wallet`, `identity`, `financial`, `consent`, `one_memory`, `one_wiki`, `runtime_secrets`, `device_intent`) are blocked at the scope boundary so sensitive trees remain strictly on-device.
-3. **Pairwise Subject Pseudonyms:** Each counterparty receives a distinct length-prefixed HMAC pseudonym (`pairwise_subject_ref`) derived from `(<len>:<requester_id>:<owner_id>)`, preventing two external services from correlating the same person across separate grants.
-4. **Idempotent Retries Without Duplicate Ledger Noise:** Supplying an `idempotency_key` on `read_scoped` or `answer_pchp_request` returns the cached `SealedEnvelope` on retries without appending duplicate `READ` receipts.
+2. **Non-Externalizable Local-Only Domains:** Sensitive domains (`secrets`, `wallet`, `identity`, `financial`, `consent`, `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `runtime_secrets`, `device_intent`) are blocked at the scope boundary so sensitive trees remain strictly on-device.
+3. **Reserved PKM Branch Ownership (`ReservedBranchRegistry`, `v1`):** Feature-owned PKM branches (including `identity._private_agent_preferences` owned by `one_agent_display_name`, `wallet.*` owned by explicit wallet writers including `messages_wallet_add` and `messages_wallet_allow_sharing`, `wallet.artwork`, `financial.*` excluding `agent_memory`, `secrets.*`, `runtime_secrets.*`, `source_library.*`, and `one_wiki.*`) are enforced fail-closed (`PKM_RESERVED_BRANCH_WRITER_FORBIDDEN` for unauthorized or `memory_agent` writers; `PKM_WRITER_UNKNOWN` for uncatalogued writers). Chat memory agents reroute facts into each rule's `agent_memory_sibling` rather than mutating feature branches directly, and internal `_`-prefixed `never`/`never` branches never appear in model prompts or PCHP scope bindings.
+4. **Pairwise Subject Pseudonyms:** Each counterparty receives a distinct length-prefixed HMAC pseudonym (`pairwise_subject_ref`) derived from `(<len>:<requester_id>:<owner_id>)`, preventing two external services from correlating the same person across separate grants.
+5. **Idempotent Retries Without Duplicate Ledger Noise:** Supplying an `idempotency_key` on `read_scoped` or `answer_pchp_request` returns the cached `SealedEnvelope` on retries without appending duplicate `READ` receipts.
 
-## 3. Track B: Sealed Puppy Relay (Phone to Trusted Computer)
+## 3. gVisor Private Pod Custody and Prefix-Scoped Storage
 
-When a smartphone keeps PCHP keys and consent gating locally but offloads heavier multi-document synthesis to a resident open-weight model running on the owner's paired personal computer (for example **LM Studio** on `127.0.0.1:1234`), traffic crosses `PuppyRelayEndpoint` with **zero cloud vendor calls**:
+When **hussh One** runs outside the local phone-only core, private chat executes exclusively inside per-owner **gVisor Private Pods** (`hussh` Private Sandbox or Bring Your Own Cloud), never inside a shared multi-tenant hub chat runtime. Storage stays partitioned by owner prefix (`prefix-scoped storage`) and sealed with `HCE1` envelopes.
+
+| Placement Tier | Runtime Isolation & Storage Boundary | Honest Custody Disclosure |
+| :--- | :--- | :--- |
+| **Owner Vault (Local Core / PKM)** | Encrypted on owner hardware under keys derived from the owner passphrase or device key | Sealed with a key only the owner holds; external relays see ciphertext only |
+| **gVisor Private Pods (`hussh` Private Sandbox)** | Single-use `gVisor`-isolated container per owner (not a microVM), zero mounted service-account tokens, prefix-scoped encrypted object storage, out-of-sandbox default-deny egress proxy | `hussh` operates this managed environment and wraps the pod key under managed custody; never describe the managed control plane as zero-knowledge |
+| **Bring Your Own Cloud (BYOC)** | Dedicated pod and prefix-scoped object storage inside the owner's own cloud account | Information and keys stay in the owner's cloud account under owner-revocable setup and update access |
+| **Local Computer (`Puppy`)** | Outbound sealed WebSocket relay from the owner's computer to the owner's pod, calling only a loopback local model | Zero silent cloud fallback; device frames are sealed end-to-end against the pod's active incarnation epoch |
+
+## 4. Track B: Sealed Puppy Relay (Phone or Private Pod to Trusted Computer)
+
+When a smartphone or **gVisor Private Pod** keeps consent gating locally but offloads heavier inference to a resident open-weight model running on the owner's paired personal computer (for example **LM Studio** on `127.0.0.1:1234`), traffic crosses `PuppyRelayEndpoint` with **zero cloud vendor calls**:
 
 ```mermaid
 sequenceDiagram
-  accTitle: Track B Sealed Puppy Relay phone-to-computer X25519 inference sequence
-  accDescr: The owner smartphone establishes ephemeral X25519 plus HKDF-SHA256 keys with the owner trusted computer, seals an inference.request frame with canonical session AAD and monotonic nonces, executes local LM Studio inference, and returns a sealed inference.response frame.
+  accTitle: Track B Sealed Puppy Relay phone-or-pod-to-computer X25519 inference sequence
+  accDescr: The owner smartphone or gVisor Private Pod establishes ephemeral X25519 plus HKDF-SHA256 keys bound to the current incarnation epoch with the owner trusted computer, seals an inference.request frame with canonical session AAD and monotonic nonces, executes local LM Studio inference, and returns a sealed inference.response frame while refusing any device-originated inference.request with close code 1008.
 
-  participant Phone as Smartphone (p2d)
-  participant Relay as Puppy Relay (X25519)
-  participant Comp as Trusted PC (d2p)
+  participant Pod as Phone / Private Pod (p2d)
+  participant Relay as Puppy Relay (X25519 · Epoch)
+  participant Dev as Trusted Computer (d2p)
 
-  Phone->>Comp: Ephemeral X25519 -> HKDF session keys
-  Phone->>Relay: seal_frame("inference.request", seq=1)
-  Relay->>Comp: open_frame -> verify AAD -> local LM Studio
-  Comp->>Relay: seal_frame("inference.response", seq=1)
-  Relay->>Phone: open_frame -> verify AAD -> cited reply
+  Pod->>Dev: Ephemeral X25519 -> HKDF session keys + incarnation epoch
+  Pod->>Relay: seal_frame("inference.request", epoch=E, seq=1)
+  Relay->>Dev: open_frame -> verify AAD + epoch -> local LM Studio
+  Dev->>Relay: seal_frame("inference.response", epoch=E, seq=1)
+  Relay->>Pod: open_frame -> verify AAD + epoch -> cited reply
+  Dev--xPod: Any device inference.request -> hard close 1008
 ```
 
 ### Wire-Level Security Properties
 
 - **Ephemeral Forward Secrecy:** Ephemeral `X25519` key agreement stretched via `HKDF-SHA256` (`hussh/puppy-envelope/aes256gcm/v1`).
-- **Session-Bound Canonical AAD & Deterministic Monotonic Nonces:** Every frame authenticates `{v, ownerId, deviceId, sessionId, epoch, seq, dir, innerType}` as canonical AAD with deterministic `dir || 0x000000 || seq` nonces. Replayed or out-of-order frames fail closed (`RELAY_REPLAY_DETECTED`).
-- **Strict One-Way Request Authority:** Only the phone role (`p2d`) may originate `inference.request` frames. Any `inference.request` emitted by the computer role (`d2p`) is rejected immediately (`RELAY_DIRECTION_VIOLATION`).
+- **Incarnation-Epoch Binding:** Every sealed frame authenticates `{v, ownerId, deviceId, sessionId, epoch, seq, dir, innerType}` as canonical AAD with deterministic `dir || 0x000000 || seq` nonces. When a gVisor Private Pod restarts or rotates its lease, the incarnation `epoch` increments (`rotate_incarnation_epoch`); any frame bound to a prior incarnation epoch fails closed immediately (`RELAY_INCARNATION_EPOCH_MISMATCH`, WebSocket close code `1008`), and replayed or out-of-order sequences fail closed (`RELAY_REPLAY_DETECTED`).
+- **Hard `1008` Device-Role Refusal on `inference.request`:** Only the requester role (`phone` / `pod`, direction `p2d`) may originate `inference.request` frames. A trusted computer/device (`computer` / `device`, direction `d2p`) answers and never asks: any `inference.request` emitted or injected by the device role fails closed immediately with `RELAY_DIRECTION_VIOLATION`, WebSocket close code **`1008`** (`WS_CLOSE_POLICY_VIOLATION`), and reason `"a device answers, it does not ask"`.

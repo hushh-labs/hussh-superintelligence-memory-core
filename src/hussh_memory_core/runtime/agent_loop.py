@@ -15,9 +15,11 @@ from ..custody import OwnerKeyCustody
 from ..memory import (
     CasObjectStore,
     EncryptedBlobStore,
+    EncryptedDeletionFenceStore,
     EncryptedPkmStore,
     EncryptedWikiLibrary,
     InMemoryCasStore,
+    MemoryWriteBarrier,
     WikiClaim,
     WikiMaintenanceRunner,
     WikiPageRevision,
@@ -28,6 +30,7 @@ from ..memory import (
 from ..pchp import (
     PchpDataDoor,
     PuppyRelayEndpoint,
+    ReservedBranchRegistry,
     SealedEnvelope,
 )
 from .local_model import LocalModelPort, ModelTurnOutput
@@ -184,6 +187,9 @@ class PersonalIntelligenceNode:
         self.wiki = EncryptedWikiLibrary(custody=self.custody, store=self.store, blob_store=self.blobs)
         self.pkm = EncryptedPkmStore(custody=self.custody, store=self.store)
         self.pkm.attach_wiki_invalidation(self.wiki)
+        self.deletion_fence = EncryptedDeletionFenceStore(custody=self.custody, store=self.store)
+        self.write_barrier = MemoryWriteBarrier()
+        self.reserved_branches = ReservedBranchRegistry()
         self.maintenance = WikiMaintenanceRunner(
             store=self.store,
             blobs=self.blobs,
@@ -201,17 +207,25 @@ class PersonalIntelligenceNode:
         observed_at: str = "2026-12-01T00:00:00+00:00",
         origin: str = "files",
         filename: str = "owner_turn.txt",
-        reserved_branches: tuple[tuple[str, str], ...] = (),
+        reserved_branches: tuple[tuple[str, str], ...] | None = None,
     ) -> MemoryPipelineTurnResult:
         """Execute the full 4-stage operating Memory Agent pipeline on an owner message."""
-        return self.memory_agents.process_owner_message(
+        self.write_barrier.await_settled()
+        effective_reserved = (
+            self.reserved_branches.reserved_pairs_for_prompt()
+            if reserved_branches is None
+            else reserved_branches
+        )
+        result = self.memory_agents.process_owner_message(
             message=message,
             node=self,
             observed_at=observed_at,
             origin=origin,
             filename=filename,
-            reserved_branches=reserved_branches,
+            reserved_branches=effective_reserved,
         )
+        self.write_barrier.record_direct_commit()
+        return result
 
     def capture_memory_turn(
         self,
