@@ -313,6 +313,7 @@ def compute_next_deletion_fence(
     prev_lines = _content_lines(previous_markdown)
     next_lines = _content_lines(next_markdown)
     next_norm_set = {" ".join(line.lower().split()) for line in next_lines}
+    next_line_token_sets = [set(_meaningful_tokens(line)) for line in next_lines]
     next_all_tokens = _extract_all_tokens("\n".join(next_lines))
     next_all_hashes = _hash_tokens(owner_id, next_all_tokens)
 
@@ -340,6 +341,14 @@ def compute_next_deletion_fence(
                 line_tokens = _meaningful_tokens(line)
                 # Even one removed token can be the entire value under a long label.
                 if line_tokens and all(t in next_all_tokens for t in line_tokens):
+                    continue
+                # A near-identical line is an edit, not a deletion, unless its value changed.
+                value_tokens = _meaningful_tokens(line.partition(":")[2])
+                value_changed = any(t not in next_all_tokens for t in value_tokens)
+                if line_tokens and not value_changed and any(
+                    4 * sum(t in other for t in line_tokens) >= 3 * len(line_tokens)
+                    for other in next_line_token_sets
+                ):
                     continue
                 removed_lines.append(line)
 

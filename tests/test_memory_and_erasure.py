@@ -334,6 +334,20 @@ def test_fence_keeps_unrelated_facts_in_the_same_template(removed, restated, oth
     assert node.filter_chat_memory_recall([removed, restated, other]) == [other]
 
 
+@pytest.mark.parametrize(("before", "after", "unrelated"), [
+    (
+        "Works at Hussh as a senior platform engineer",
+        "Works at Hussh as a platform engineer",
+        "My senior dog is called Bruno",
+    ),
+    ("Enjoys long evening walks", "Enjoys evening walks", "Long term goal: buy a house"),
+])
+def test_plain_line_edit_keeps_unrelated_memories(before, after, unrelated) -> None:
+    node = PersonalIntelligenceNode(owner_id="owner_test", model=DeterministicCiDoubleModel())
+    node.record_chat_memory_transition(previous_markdown=before, next_markdown=after)
+    assert node.filter_chat_memory_recall([unrelated, after]) == [unrelated, after]
+
+
 def test_fence_tracks_value_replaced_under_a_long_shared_label() -> None:
     node = PersonalIntelligenceNode(owner_id="owner_test", model=DeterministicCiDoubleModel())
     before = "Weekend reading list: Dune"
