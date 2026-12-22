@@ -316,6 +316,32 @@ def test_forgotten_values_survive_restart(tmp_path, removed, recalled, other) ->
     assert reopened.filter_chat_memory_recall([recalled]) == [recalled]
 
 
+@pytest.mark.parametrize(("removed", "restated", "other"), [
+    ("मुझे चाय पसंद है", "चाय मेरा पसंदीदा पेय है।", "मुझे क्रिकेट पसंद है"),
+    ("मेरी बहन पुणे में रहती है", "मेरी बहन का घर पुणे में है।", "मेरा भाई दिल्ली में रहता है"),
+    ("আমি চা পছন্দ করি", "চা আমার পছন্দ।", "আমি ক্রিকেট পছন্দ করি"),
+    ("నాకు టీ అంటే ఇష్టం", "టీ నాకు ఇష్టం.", "నాకు క్రికెట్ అంటే ఇష్టం"),
+    ("मेरा पसंदीदा पेय: चाय", "चाय", "मेरा पसंदीदा पेय: दूध"),
+    ("আমার প্রিয় ফল: আম", "আম", "আমার প্রিয় ফল: কলা"),
+    ("నాకు ఇష్టమైన రంగు: నీలం", "నీలం", "నాకు ఇష్టమైన రంగు: ఎరుపు"),
+    ("Weekend science fiction reading list: Dune", "Dune", "Weekend science fiction reading list: Foundation"),
+    ("Weekend hiking group Pune", "Pune weekend hiking group", "Weekend hiking group Mumbai"),
+    ("Weekend hiking group meets Pune", "Pune weekend hiking group", "Weekend hiking trail Mumbai"),
+])
+def test_fence_keeps_unrelated_facts_in_the_same_template(removed, restated, other) -> None:
+    node = PersonalIntelligenceNode(owner_id="owner_test", model=DeterministicCiDoubleModel())
+    node.record_chat_memory_transition(previous_markdown=removed, next_markdown=None)
+    assert node.filter_chat_memory_recall([removed, restated, other]) == [other]
+
+
+def test_fence_tracks_value_replaced_under_a_long_shared_label() -> None:
+    node = PersonalIntelligenceNode(owner_id="owner_test", model=DeterministicCiDoubleModel())
+    before = "Weekend reading list: Dune"
+    after = "Weekend reading list: Foundation"
+    node.record_chat_memory_transition(previous_markdown=before, next_markdown=after)
+    assert node.filter_chat_memory_recall([before, "Dune", after]) == [after]
+
+
 def test_deletion_fence_rejects_stale_transition(monkeypatch) -> None:
     custody, cas, *_ = _make_stack()
     first = EncryptedDeletionFenceStore(custody=custody, store=cas)
@@ -348,6 +374,34 @@ def test_fence_evicts_oldest_fingerprint_even_in_one_transition() -> None:
     assert len(fence.entries) == 128
     assert not fence.matches_text("value0")
     assert fence.matches_text("value1") and fence.matches_text("value128")
+
+
+def test_queued_public_transition_settles_once_and_later_reads_succeed() -> None:
+    node = PersonalIntelligenceNode(owner_id="owner_test", model=DeterministicCiDoubleModel())
+    barrier = node.write_barrier
+    barrier.schedule_pending(lambda: node.record_chat_memory_transition(
+        previous_markdown="City: Bengaluru", next_markdown=None,
+    ))
+    assert barrier.await_settled() == 1
+    assert not barrier.has_pending_writes
+    assert node.deletion_fence.hydrate(force=True).epoch == 1
+    assert node.filter_chat_memory_recall(["Bengaluru", "Mumbai"]) == ["Mumbai"]
+    node.record_chat_memory_transition(previous_markdown="", next_markdown="City: Bengaluru")
+    assert barrier.committed_seq == 2
+    assert node.filter_chat_memory_recall(["Bengaluru"]) == ["Bengaluru"]
+
+
+def test_pending_callback_cannot_read_a_partially_settled_queue() -> None:
+    node = PersonalIntelligenceNode(owner_id="owner_test", model=DeterministicCiDoubleModel())
+    barrier = node.write_barrier
+
+    def pending():
+        assert barrier.await_settled() == 0
+        with pytest.raises(MemoryRefused, match="MEMORY_WRITE_IN_PROGRESS"):
+            node.filter_chat_memory_recall(["Bengaluru"])
+
+    barrier.schedule_pending(pending)
+    assert barrier.await_settled() == 1
 
 
 def test_failed_write_remains_pending_and_blocks_later_writes() -> None:
@@ -430,10 +484,11 @@ def test_chat_recall_waits_for_deletion_and_never_returns_unsettled_facts() -> N
         attempts += 1
         if attempts == 1:
             raise OSError("store unavailable")
-        node.deletion_fence.record_transition(previous_markdown="- City: Bengaluru", next_markdown=None)
+        node.record_chat_memory_transition(previous_markdown="- City: Bengaluru", next_markdown=None)
 
     node.write_barrier.schedule_pending(deferred_forget)
     with pytest.raises(OSError, match="store unavailable"):
         node.filter_chat_memory_recall(["Bengaluru"])
+    assert node.write_barrier.has_pending_writes and node.write_barrier.committed_seq == 0
     assert node.filter_chat_memory_recall(["Bengaluru", "Mumbai"]) == ["Mumbai"]
     assert node.write_barrier.committed_seq == 1

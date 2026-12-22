@@ -106,6 +106,13 @@ _FENCE_STOPWORDS: frozenset[str] = frozenset(
         "location",
         "status",
         "hidden",
+        # Hindi, Bengali and Telugu function words and common preference templates.
+        *"मैं मुझे मेरा मेरी मेरे हम हमें हमारा हमारी हमारे तुम आप आपका आपकी आपके यह वह ये वे और भी".split(),
+        *"है हैं हूँ था थी थे हो में को से पर का की के ने लिए एक रहता रहती रहते पसंद पसंदीदा".split(),
+        *"আমি আমাকে আমার আমরা আমাদের তুমি তোমার আপনি আপনার সে তার এই ওই এবং আর ও".split(),
+        *"আছে হয় ছিল হয়েছি থেকে জন্য সঙ্গে মধ্যে এর কে তে করি করে থাকি থাকে পছন্দ প্রিয়".split(),
+        *"నేను నాకు నా మేము మన మా నువ్వు మీరు మీ అతను ఆమె ఇది అది మరియు కూడా".split(),
+        *"లో కు కి తో మీద నుండి కోసం ఉంది ఉన్నాను ఉన్నారు ఉంటారు ఉండే అంటే ఇష్టం ఇష్టమైన".split(),
     }
 )
 
@@ -248,13 +255,14 @@ class MemoryDeletionFence:
         if not text_hashes:
             return False
         for entry in self.entries:
-            if entry.value_hashes and all(h in text_hashes for h in entry.value_hashes):
-                return True
-            if not entry.token_hashes:
+            # A shared label cannot substitute for its deleted value.
+            if entry.value_hashes:
+                if all(h in text_hashes for h in entry.value_hashes):
+                    return True
                 continue
-            needed = 1 if len(entry.token_hashes) == 1 else 2
+            # Require all of a short fingerprint, or over 75% of a longer one.
             matched = sum(1 for h in entry.token_hashes if h in text_hashes)
-            if matched >= needed:
+            if 4 * matched > 3 * len(entry.token_hashes):
                 return True
         return False
 
@@ -305,7 +313,6 @@ def compute_next_deletion_fence(
     prev_lines = _content_lines(previous_markdown)
     next_lines = _content_lines(next_markdown)
     next_norm_set = {" ".join(line.lower().split()) for line in next_lines}
-    next_line_token_sets = [set(_meaningful_tokens(line)) for line in next_lines]
     next_all_tokens = _extract_all_tokens("\n".join(next_lines))
     next_all_hashes = _hash_tokens(owner_id, next_all_tokens)
 
@@ -331,16 +338,9 @@ def compute_next_deletion_fence(
                 if norm in next_norm_set:
                     continue
                 line_tokens = _meaningful_tokens(line)
-                if line_tokens:
-                    best_overlap = max(
-                        (
-                            sum(1 for t in line_tokens if t in other) / len(line_tokens)
-                            for other in next_line_token_sets
-                        ),
-                        default=0.0,
-                    )
-                    if best_overlap >= 0.75:
-                        continue
+                # Even one removed token can be the entire value under a long label.
+                if line_tokens and all(t in next_all_tokens for t in line_tokens):
+                    continue
                 removed_lines.append(line)
 
     cleared_non_empty = next_markdown is None and bool(prev_lines)
@@ -468,6 +468,7 @@ class MemoryWriteBarrier:
 
     committed_seq: int = 0
     _pending_callbacks: deque[Callable[[], None]] = field(default_factory=deque, repr=False)
+    _settling: bool = field(default=False, init=False, repr=False)
 
     @property
     def has_pending_writes(self) -> bool:
@@ -479,17 +480,31 @@ class MemoryWriteBarrier:
 
     def record_direct_commit(self) -> int:
         """Advance the committed sequence counter after a synchronous memory mutation."""
-        self.committed_seq += 1
+        # A queued callback owns one sequence number, including any inline mutations.
+        if not self._settling:
+            self.committed_seq += 1
         return self.committed_seq
 
     def await_settled(self) -> int:
-        """Promote and flush every queued memory mutation before Turn N+1 reads `memory.md`."""
-        while self._pending_callbacks:
-            # Callbacks must be retry-safe. A failure keeps the head and blocks later writes.
-            self._pending_callbacks[0]()
-            self._pending_callbacks.popleft()
-            self.committed_seq += 1
+        """Drain in order. A nested write joins the active callback without draining again."""
+        if self._settling:
+            return self.committed_seq
+        self._settling = True
+        try:
+            while self._pending_callbacks:
+                # A failure keeps the head and blocks later writes until retry.
+                self._pending_callbacks[0]()
+                self._pending_callbacks.popleft()
+                self.committed_seq += 1
+        finally:
+            self._settling = False
         return self.committed_seq
+
+    def await_readable(self) -> None:
+        """A callback may write inline, but a read cannot observe a partial commit."""
+        if self._settling:
+            raise MemoryRefused("MEMORY_WRITE_IN_PROGRESS", "Wait for the pending write to finish")
+        self.await_settled()
 
 
 # ---------------------------------------------------------------------------

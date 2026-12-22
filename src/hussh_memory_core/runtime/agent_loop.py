@@ -214,7 +214,7 @@ class PersonalIntelligenceNode:
 
     def filter_chat_memory_recall(self, statements: list[str] | tuple[str, ...]) -> list[str]:
         """Settle pending changes before filtering candidates against the durable fence."""
-        self.write_barrier.await_settled()
+        self.write_barrier.await_readable()
         return self.deletion_fence.hydrate(force=True).filter_recalled_statements(statements)
 
     def process_memory_message(
@@ -227,7 +227,7 @@ class PersonalIntelligenceNode:
         reserved_branches: tuple[tuple[str, str], ...] | None = None,
     ) -> MemoryPipelineTurnResult:
         """Execute the full 4-stage operating Memory Agent pipeline on an owner message."""
-        self.write_barrier.await_settled()
+        self.write_barrier.await_readable()
         effective_reserved = (
             self.reserved_branches.reserved_pairs_for_prompt()
             if reserved_branches is None
