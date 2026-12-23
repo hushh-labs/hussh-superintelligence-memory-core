@@ -6,7 +6,10 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
+
+from pydantic import ValidationError
 
 from ..memory import (
     CHAT_MESSAGE_MAX_CHARS,
@@ -18,6 +21,8 @@ from ..memory import (
     mint_prefixed_id,
     strip_secret_spans,
 )
+from ..memory.contracts import require_clean_value, validate_domain, validate_item_path
+from ..pchp.scope_registry import MEMORY_WRITER
 from .contracts import (
     CHAT_MEMORY_JSON_SCHEMA,
     CHAT_STM_JSON_SCHEMA,
@@ -341,6 +346,7 @@ class OperatingMemoryAgentPipeline:
         origin: str = "files",
         filename: str = "owner_turn.txt",
         reserved_branches: tuple[tuple[str, str], ...] = (),
+        confirm: Callable[[SegmentedCommitOutcome], bool] | None = None,
     ) -> MemoryPipelineTurnResult:
         """Run full 4-stage pipeline (`Segmentation -> Intent -> Merge -> Structure`) and commit encrypted state."""
         telemetries: list[AgentStageTelemetry] = []
@@ -353,6 +359,7 @@ class OperatingMemoryAgentPipeline:
             filename=filename,
             payload=message,
             media_type="text/plain",
+            tags=("private_turn_source",),
             observed_at=observed_at,
         )
         t_commit_total_ms += (time.perf_counter() - t_c0) * 1000.0
@@ -361,6 +368,7 @@ class OperatingMemoryAgentPipeline:
         telemetries.append(seg_tel)
 
         outcomes: list[SegmentedCommitOutcome] = []
+
         for idx, seg in enumerate(seg_out.segments, start=1):
             existing_docs = node.pkm.list_documents()
             current_domains = sorted({d.domain for d in existing_docs})
@@ -373,6 +381,8 @@ class OperatingMemoryAgentPipeline:
                     "summary": str(d.value)[:200],
                 }
                 for d in existing_docs
+                if not d.local_only and d.exposure_eligibility
+                and node.reserved_branches.rule_for(d.domain, d.item_path) is None
             ]
 
             intent_out, intent_tel = self.classify_intent(
@@ -416,129 +426,118 @@ class OperatingMemoryAgentPipeline:
                 )
                 continue
 
-            if merge_out.merge_mode == "delete_entity":
-                t_del = time.perf_counter()
-                forgotten = 0
-                if merge_out.target_domain and merge_out.target_entity_path:
-                    forgotten += node.pkm.forget_document(merge_out.target_domain, merge_out.target_entity_path)
-                t_commit_total_ms += (time.perf_counter() - t_del) * 1000.0
-                outcomes.append(
-                    SegmentedCommitOutcome(
-                        source_text=seg.source_text,
-                        intent=intent_out,
-                        merge=merge_out,
-                        committed=forgotten > 0,
-                        pkm_target=(
-                            f"{merge_out.target_domain}.{merge_out.target_entity_path}"
-                            if merge_out.target_domain
-                            else None
-                        ),
-                        forgotten_items=forgotten,
+            deleting = merge_out.merge_mode == "delete_entity"
+            proposal = SegmentedCommitOutcome(source_text=seg.source_text, intent=intent_out, merge=merge_out)
+            try:
+                if deleting:
+                    if not merge_out.target_domain or not merge_out.target_entity_path:
+                        raise MemoryRefused("PKM_DELETE_TARGET_REQUIRED")
+                    domain, path = merge_out.target_domain, merge_out.target_entity_path
+                else:
+                    try:
+                        struct_out, struct_tel = self.structure_pkm(
+                            message=seg.source_text, intent_frame=intent_out, merge_decision=merge_out,
+                            section_context=seg.context_quotes, current_domains=current_domains,
+                            existing_entities=existing_entities, reserved_branches=reserved_branches,
+                        )
+                    except ValidationError as exc:
+                        raise MemoryRefused("PKM_INVALID_STRUCTURE") from exc
+                    telemetries.append(struct_tel)
+                    proposal = proposal.model_copy(update={"structure": struct_out})
+                    if struct_out.write_mode == "do_not_save":
+                        outcomes.append(proposal)
+                        continue
+                    require_clean_value(struct_out.model_dump(mode="json"))
+                    domain = struct_out.structure_decision.target_domain
+                    path = (
+                        merge_out.target_entity_path
+                        if merge_out.merge_mode in ("extend_entity", "correct_entity") and merge_out.target_entity_path
+                        else struct_out.primary_json_path
                     )
+                domain = validate_domain(domain, allow_internal=True)
+                path = validate_item_path(path)
+                existing, generation = node.pkm.get_document_with_generation(domain, path)
+                private = bool(existing and existing.local_only) or (
+                    proposal.structure is not None and _has_sensitive_label(proposal.structure)
                 )
-                continue
+                proposal = proposal.model_copy(update={
+                    "pkm_target": f"{domain}.{path}", "target_revision": existing.revision if existing else 0,
+                    "local_only_sensitive": private,
+                })
+                node.reserved_branches.require_write(domain, path, MEMORY_WRITER)
+                if (deleting or private) and existing and existing.writer_authority == "specialist":
+                    raise MemoryRefused("PKM_SPECIALIST_CONFLICT")
+                if deleting:
+                    if existing is None:
+                        raise MemoryRefused("PKM_DOCUMENT_NOT_FOUND")
+                    if node.data_door.active_recipient_count_for_domain(domain):
+                        raise MemoryRefused("PKM_GRANT_PINNED")
+                    linked = None
+                    if existing.writer_authority == "wiki_projection" and existing.source_refs:
+                        ref = existing.source_refs[-1]
+                        linked = next((
+                            (page.page_id, claim.claim_id)
+                            for page in node.wiki.list_pages() for claim in page.claims
+                            if ref.kind == "pkm_record" and claim.claim_id == ref.ref_id
+                            and claim.target_domain == domain and claim.target_item_path == path
+                            and claim.status == "active"
+                        ), None)
+                    proposal = proposal.model_copy(update={
+                        "forget_scope": "pkm_and_linked_claim" if linked else "pkm_only",
+                        "wiki_claim_id": linked[1] if linked else None,
+                    })
 
-            struct_out, struct_tel = self.structure_pkm(
-                message=seg.source_text,
-                intent_frame=intent_out,
-                merge_decision=merge_out,
-                section_context=seg.context_quotes,
-                current_domains=current_domains,
-                existing_entities=existing_entities,
-                reserved_branches=reserved_branches,
-            )
-            telemetries.append(struct_tel)
+                pending = proposal.model_copy(update={"pending_confirmation": True}, deep=True)
+                if confirm is None or confirm(pending.model_copy(deep=True)) is not True:
+                    outcomes.append(pending)
+                    continue
 
-            if struct_out.write_mode == "do_not_save":
-                outcomes.append(
-                    SegmentedCommitOutcome(
-                        source_text=seg.source_text,
-                        intent=intent_out,
-                        merge=merge_out,
-                        structure=struct_out,
-                        committed=False,
+                # Check before any Wiki change, then carry the same generation to storage.
+                started = time.perf_counter()
+                node.pkm.check_writable_generation(domain, path, generation)
+                if deleting:
+                    forgotten = node.pkm.forget_document(
+                        domain, path, writer=MEMORY_WRITER, expected_generation=generation,
                     )
-                )
-                continue
-
-            t_w = time.perf_counter()
-            target_domain = struct_out.structure_decision.target_domain.strip().lower()
-            target_path = (
-                merge_out.target_entity_path
-                if merge_out.merge_mode in ("extend_entity", "correct_entity") and merge_out.target_entity_path
-                else struct_out.primary_json_path
-            )
-            local_only = _has_sensitive_label(struct_out)
-            is_non_ext_domain = target_domain in NON_EXTERNALIZABLE_DOMAINS
-            src_ref = WikiSourceRef(
-                source_id=mint_prefixed_id("wsr", f"{raw_blob.blob_id}:seg:{idx}".encode("utf-8")),
-                kind="blob_object",
-                ref_id=raw_blob.blob_id,
-                observed_at=observed_at,
-                excerpt=seg.source_text[:160],
-            )
-            concise_val = _extract_concise_value(struct_out.candidate_payload, seg.source_text)
-
-            if is_non_ext_domain:
-                # Sensitive non-externalizable domains persist strictly in local encrypted PKM (`exposure_eligibility=False`)
-                doc = node.pkm.put_document(
-                    domain=target_domain,
-                    item_path=target_path,
-                    value=struct_out.candidate_payload or concise_val,
-                    source_refs=(src_ref,),
-                    writer_authority="owner_direct",
-                    projection_state="private_candidate",
-                    exposure_eligibility=False,
-                    updated_at=observed_at,
-                )
-                t_commit_total_ms += (time.perf_counter() - t_w) * 1000.0
-                outcomes.append(
-                    SegmentedCommitOutcome(
-                        source_text=seg.source_text,
-                        intent=intent_out,
-                        merge=merge_out,
-                        structure=struct_out,
-                        committed=True,
-                        local_only_sensitive=True,
-                        wiki_claim_id=None,
-                        pkm_target=f"{doc.domain}.{doc.item_path}",
+                    proposal = proposal.model_copy(update={"forgotten_items": forgotten, "forget_scope": "pkm_only"})
+                    if linked:
+                        node.wiki.retract_claim(*linked)
+                        proposal = proposal.model_copy(update={"forget_scope": "pkm_and_linked_claim"})
+                    result = proposal.model_copy(update={"committed": forgotten > 0})
+                else:
+                    src_ref = WikiSourceRef(
+                        source_id=mint_prefixed_id("wsr", f"{raw_blob.blob_id}:seg:{idx}".encode("utf-8")),
+                        kind="blob_object", ref_id=raw_blob.blob_id, observed_at=observed_at,
+                        excerpt=seg.source_text[:160],
                     )
-                )
-                continue
-
-            topic_key = _slug_topic_key(target_path, f"claim_{idx}")
-            rev, claim, _ = node.wiki.upsert_claim(
-                folder=target_domain,
-                title=f"{target_domain.replace('_', ' ').title()} Memory",
-                topic_key=topic_key,
-                statement=seg.source_text,
-                sources=(src_ref,),
-                structured_value=concise_val,
-                target_domain=target_domain,
-                target_item_path=target_path,
-                observed_at=observed_at,
-            )
-            active_recipients = node.data_door.active_recipient_count_for_domain(target_domain)
-            node.pkm.project_wiki_claim(
-                page_id=rev.page_id,
-                page_revision=rev.revision,
-                claim=claim,
-                active_recipient_count=active_recipients,
-                force_private=local_only,
-            )
-            t_commit_total_ms += (time.perf_counter() - t_w) * 1000.0
-            outcomes.append(
-                SegmentedCommitOutcome(
-                    source_text=seg.source_text,
-                    intent=intent_out,
-                    merge=merge_out,
-                    structure=struct_out,
-                    committed=True,
-                    local_only_sensitive=local_only,
-                    wiki_claim_id=claim.claim_id,
-                    pkm_target=f"{target_domain}.{target_path}",
-                )
-            )
+                    concise = _extract_concise_value(struct_out.candidate_payload, seg.source_text)
+                    if private:
+                        doc = node.pkm.put_document(
+                            domain=domain, item_path=path, value=struct_out.candidate_payload or concise,
+                            source_refs=(src_ref,), writer=MEMORY_WRITER, local_only=True,
+                            expected_generation=generation, updated_at=observed_at,
+                        )
+                        result = proposal.model_copy(update={"committed": True, "projection_state": doc.projection_state})
+                    else:
+                        rev, claim, _ = node.wiki.upsert_claim(
+                            folder=domain, title=f"{domain.replace('_', ' ').title()} Memory",
+                            topic_key=_slug_topic_key(path, f"claim_{idx}"), statement=seg.source_text,
+                            sources=(src_ref,), structured_value=concise, target_domain=domain,
+                            target_item_path=path, observed_at=observed_at,
+                        )
+                        proposal = proposal.model_copy(update={"wiki_claim_id": claim.claim_id})
+                        receipt = node.pkm.project_wiki_claim(
+                            page_id=rev.page_id, page_revision=rev.revision, claim=claim,
+                            expected_generation=generation,
+                        )
+                        result = proposal.model_copy(update={
+                            "committed": receipt.state != "conflicted", "refusal": receipt.conflict_reason,
+                            "projection_state": receipt.state,
+                        })
+                t_commit_total_ms += (time.perf_counter() - started) * 1000.0
+                outcomes.append(result)
+            except MemoryRefused as exc:
+                outcomes.append(proposal.model_copy(update={"refusal": exc.code}))
 
         t_model_total = round(sum(t.t_model_ms for t in telemetries), 3)
         total_tokens = sum(t.total_tokens for t in telemetries)
@@ -549,5 +548,6 @@ class OperatingMemoryAgentPipeline:
             t_model_total_ms=t_model_total,
             t_commit_ms=round(t_commit_total_ms, 3),
             total_tokens=total_tokens,
-            semantic_boundary_clean=all(t.schema_valid for t in telemetries),
+            semantic_boundary_clean=all(t.schema_valid for t in telemetries)
+            and not any(o.refusal == "PKM_INVALID_STRUCTURE" for o in outcomes),
         )

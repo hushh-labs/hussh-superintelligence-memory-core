@@ -62,6 +62,23 @@ class MemoryRefused(Exception):
         super().__init__(f"{code}: {self.message}" if message else code)
 
 
+class UnreadablePkmRecord(MemoryRefused):
+    """An occupied PKM key whose contents cannot be trusted."""
+
+
+def require_clean_value(value: object) -> None:
+    """Reject credential spans in JSON leaves and object keys before persistence."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            require_clean_value(key)
+            require_clean_value(child)
+    elif isinstance(value, (tuple, list)):
+        for child in value:
+            require_clean_value(child)
+    elif isinstance(value, str) and strip_secret_spans(value)[1]:
+        raise MemoryRefused("PKM_SECRET_REJECTED", "Credential pattern refused")
+
+
 def mint_prefixed_id(prefix: str, seed_bytes: bytes) -> str:
     digest = hashlib.sha256(seed_bytes).hexdigest()[:16]
     return f"{prefix}_{digest}"
@@ -196,6 +213,7 @@ class WikiProjectionReceipt(BaseModel):
     state: Literal["materialized", "private_candidate", "conflicted", "stale"]
     exposure_eligibility: bool
     conflict_reason: str | None = None
+    document_revision: int | None = None
 
     @field_validator("receipt_id")
     @classmethod

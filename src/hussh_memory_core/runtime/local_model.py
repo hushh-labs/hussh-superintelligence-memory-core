@@ -63,7 +63,9 @@ DEFAULT_GENERIC_JSON_SCHEMA: dict[str, Any] = {
 def strip_markdown_json_fence(raw: str) -> str:
     """Strip optional ```json ... ``` fences when non-strict endpoints return fenced JSON."""
     cleaned = raw.strip()
-    if cleaned.startswith("```"):
+    if cleaned.startswith("<think>") and "</think>" in cleaned:
+        cleaned = cleaned.split("</think>", 1)[1].strip()
+    if cleaned.startswith("```") and cleaned.endswith("```"):
         lines = cleaned.splitlines()
         if lines and lines[0].startswith("```"):
             lines = lines[1:]
@@ -115,8 +117,7 @@ class LmStudioLoopbackModel:
             with urllib.request.urlopen(req, timeout=5.0) as resp:  # noqa: S310 - loopback verified above
                 body = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise LocalModelRefused("LMSTUDIO_HTTP_ERROR", f"HTTP {exc.code}: {detail}") from exc
+            raise LocalModelRefused("LMSTUDIO_CALL_FAILED", f"HTTP {exc.code}") from None
         except urllib.error.URLError as exc:
             raise LocalModelRefused("LMSTUDIO_UNREACHABLE", str(exc)) from exc
         data = body.get("data", [])
@@ -147,6 +148,10 @@ class LmStudioLoopbackModel:
                 },
             },
         }
+        # LM Studio routes constrained JSON into the reasoning channel on
+        # thinking-enabled Qwen. Only the final answer is a public output.
+        if self.model_id.lower().split("/")[-1].startswith("qwen"):
+            payload["reasoning_effort"] = "none"
         encoded = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             f"{self.base_url}/chat/completions",
@@ -159,17 +164,34 @@ class LmStudioLoopbackModel:
             with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # noqa: S310
                 raw_resp = resp.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise LocalModelRefused("LMSTUDIO_CALL_FAILED", f"HTTP {exc.code}: {detail}") from exc
+            raise LocalModelRefused("LMSTUDIO_CALL_FAILED", f"HTTP {exc.code}") from None
         except urllib.error.URLError as exc:
             raise LocalModelRefused("LMSTUDIO_CALL_FAILED", str(exc)) from exc
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
-        parsed = json.loads(raw_resp)
-        choices = parsed.get("choices") or []
-        if not choices:
+        try:
+            parsed = json.loads(raw_resp)
+        except ValueError:
+            raise LocalModelRefused("LMSTUDIO_INVALID_JSON") from None
+        choices = parsed.get("choices") if isinstance(parsed, dict) else None
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise LocalModelRefused("LMSTUDIO_EMPTY_CHOICES", "No choices returned")
-        content = strip_markdown_json_fence(str(choices[0].get("message", {}).get("content") or ""))
+        choice = choices[0]
+        message = choice.get("message") or {}
+        if not isinstance(message, dict):
+            raise LocalModelRefused("LMSTUDIO_INVALID_JSON")
+        finish = choice.get("finish_reason")
+        if finish not in (None, "stop") or message.get("refusal"):
+            raise LocalModelRefused("LMSTUDIO_TRUNCATED" if finish == "length" else "LMSTUDIO_REFUSED")
+        raw = message.get("content")
+        content = strip_markdown_json_fence(raw) if isinstance(raw, str) else ""
+        if not content:
+            raise LocalModelRefused("LMSTUDIO_EMPTY_CONTENT")
+        try:
+            if not isinstance(json.loads(content), dict):
+                raise ValueError
+        except ValueError:
+            raise LocalModelRefused("LMSTUDIO_INVALID_JSON") from None
         usage = parsed.get("usage") or {}
         return ModelTurnOutput(
             model_id=self.model_id,

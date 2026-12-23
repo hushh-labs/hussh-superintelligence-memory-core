@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
-from ..memory.contracts import NON_EXTERNALIZABLE_DOMAINS
+from ..memory.contracts import NON_EXTERNALIZABLE_DOMAINS, MemoryRefused, validate_domain, validate_item_path
 
 ScopeTier = Literal[0, 1, 2, 3, 4]
 WriterClass = Literal["feature", "memory_agent", "migration"]
@@ -375,6 +375,19 @@ def _is_at_or_below(path: str, prefix: str) -> bool:
     return path == prefix or path.startswith(prefix + ".")
 
 
+@dataclass(frozen=True)
+class HostWriter:
+    """Authority supplied by the trusted host only, never decoded from model output."""
+
+    writer_id: str
+    authorization_mode: str
+    capabilities: frozenset[str] = frozenset()
+
+
+MEMORY_WRITER = HostWriter("pkm_structure_agent", "")
+OWNER_WRITER = HostWriter("owner_confirmed_write", "owner_confirmed")
+
+
 class ReservedBranchRegistry:
     """Enforces PKM reserved-branch writer ownership and memory-agent rerouting (`reserved-branches.v1`)."""
 
@@ -432,6 +445,21 @@ class ReservedBranchRegistry:
         if not sibling_domain or not sibling_branch:
             return None
         return rule, sibling_domain, sibling_branch
+
+    def require_write(self, domain: str, path: str, writer: HostWriter) -> ReservedWriterSpec:
+        """Apply the catalog even to direct store writes and deletions."""
+        spec = self.writer(writer.writer_id)
+        if spec is None:
+            raise MemoryRefused(REFUSAL_CODE_WRITER_UNKNOWN)
+        if spec.authorization_modes and writer.authorization_mode not in spec.authorization_modes:
+            raise MemoryRefused(REFUSAL_CODE_FORBIDDEN, "Invalid writer authorization mode")
+        denied = self.evaluate_write(
+            domain=domain, paths=(path,), writer_id=spec.writer_id,
+            authorization_mode=writer.authorization_mode, capabilities=writer.capabilities,
+        )
+        if denied:
+            raise MemoryRefused(denied[0].code, denied[0].reason)
+        return spec
 
     def evaluate_write(
         self,
@@ -629,6 +657,9 @@ class PchpScopeRegistry:
             self.register(b)
 
     def register(self, binding: ScopeBinding) -> None:
+        if (binding.domain != validate_domain(binding.domain, allow_internal=True)
+                or binding.item_path != validate_item_path(binding.item_path)):
+            raise ValueError("Scope targets must be canonical")
         if binding.domain in NON_EXTERNALIZABLE_DOMAINS:
             raise ValueError(f"Cannot bind PCHP scope {binding.scope!r} to non-externalizable domain {binding.domain!r}")
         reserved_rule = self.reserved_branches.rule_for(binding.domain, binding.item_path)

@@ -121,6 +121,11 @@ class EncryptedBlobStore:
         if blob_id in self._tombstones:
             raise MemoryRefused("BLOB_TOMBSTONED", f"Blob {blob_id} was forgotten and cannot be resurrected")
 
+        path = self._blob_path(blob_id)
+        _, existing_ver = self.store.get_with_generation(path)
+        if not existing_ver.is_absent and origin != "wiki" and "private_turn_source" not in tags:
+            if "private_turn_source" in self.get_blob(blob_id).descriptor.tags:
+                tags = (*tags, "private_turn_source")
         descriptor = BlobDescriptor(
             blob_id=blob_id,
             origin=origin,
@@ -140,8 +145,6 @@ class EncryptedBlobStore:
             separators=(",", ":"),
         ).encode("utf-8")
 
-        path = self._blob_path(blob_id)
-        _, existing_ver = self.store.get_with_generation(path)
         sealed = self.custody.seal(
             namespace="blobs",
             item_id=blob_id,

@@ -10,14 +10,16 @@ import json
 import os
 import time
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import BaseModel, ConfigDict
 
 from ..custody import OwnerKeyCustody
-from ..memory.pkm import EncryptedPkmStore
-from ..memory.wiki import EncryptedWikiLibrary
+from ..memory.contracts import UnreadablePkmRecord
+if TYPE_CHECKING:
+    from ..memory.pkm import EncryptedPkmStore
+    from ..memory.wiki import EncryptedWikiLibrary
 from .ledger import HashChainedTransparencyLog, TransparencyReceipt
 from .scope_registry import PchpScopeRegistry
 
@@ -130,7 +132,8 @@ class PchpDataDoor:
         self.ledger = ledger or HashChainedTransparencyLog(custody=custody)
         self._pending_requests: dict[str, PchpHandshakeRequest] = {}
         self._grants: dict[str, _StoredGrant] = {}
-        self._idempotent_reads: dict[tuple[str, str], tuple[SealedEnvelope, bytes]] = {}
+        self.pkm.active_recipients = self.active_recipient_count_for_domain
+        self._idempotent_reads: dict[tuple[str, str], tuple[str, SealedEnvelope, bytes]] = {}
 
     def active_recipient_count_for_domain(self, domain: str, *, now_ms: int | None = None) -> int:
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
@@ -301,11 +304,6 @@ class PchpDataDoor:
         stored = self._verify_dat_handle(dat_handle, requester_id=requester_id, now_ms=ts_ms)
         grant_id = stored.crt.grant_id
 
-        if idempotency_key:
-            cached = self._idempotent_reads.get((grant_id, idempotency_key))
-            if cached is not None:
-                return cached
-
         # Scope widening is strictly forbidden without a new handshake!
         approved_set = set(stored.crt.approved_scopes)
         unauthorized = [s for s in requested_scopes if s not in approved_set]
@@ -323,18 +321,28 @@ class PchpDataDoor:
         released_fields: list[str] = []
         missing_scopes: list[str] = []
 
-        active_wiki_by_topic: dict[str, tuple[Any, list[dict[str, Any]]]] = {}
+        versions: list[tuple[str, int, bool, str]] = []
+        active_wiki_by_topic: dict[str, tuple[Any, list[dict[str, Any]], str, int]] = {}
         for page in self.wiki.list_pages():
             for claim in page.claims:
-                if claim.status == "active":
+                # A targeted claim must pass its PKM gate, even after deletion.
+                if claim.status == "active" and not claim.target_domain and not claim.target_item_path:
                     val = claim.structured_value if claim.structured_value is not None else claim.statement
                     active_wiki_by_topic[claim.topic_key] = (
                         val,
                         [s.model_dump(mode="json") for s in claim.sources],
+                        page.page_id, page.revision,
                     )
 
         for binding in bindings:
-            doc = self.pkm.get_document_optional(binding.domain, binding.item_path)
+            try:
+                doc, generation = self.pkm.get_document_with_generation(binding.domain, binding.item_path)
+            except UnreadablePkmRecord:
+                # Never fall through to Wiki or a previously cached delivery.
+                missing_scopes.append(binding.scope)
+                continue
+            if doc is not None:
+                versions.append((binding.scope, doc.revision, doc.exposure_eligibility, generation.token))
             if doc is not None and doc.exposure_eligibility:
                 facts[binding.scope] = doc.value
                 citations[binding.scope] = [s.model_dump(mode="json") for s in doc.source_refs]
@@ -343,13 +351,27 @@ class PchpDataDoor:
                 continue
             # Fallback to active cited Personal Wiki claim ONLY if PKM has no conflicted/ineligible block
             if doc is None and binding.wiki_topic_key and binding.wiki_topic_key in active_wiki_by_topic:
-                val, srcs = active_wiki_by_topic[binding.wiki_topic_key]
+                val, srcs, page_id, revision = active_wiki_by_topic[binding.wiki_topic_key]
+                versions.append((page_id, revision, True, "wiki"))
                 facts[binding.scope] = val
                 citations[binding.scope] = srcs
                 released_scopes.append(binding.scope)
                 released_fields.append(f"wiki.{binding.wiki_topic_key}")
                 continue
             missing_scopes.append(binding.scope)
+
+        # Revalidate the exact request and current authorization view before
+        # returning a prior delivery. Retain only a fingerprint and sealed reply.
+        if idempotency_key:
+            fingerprint = hashlib.sha256(json.dumps(
+                [thread_id, requested_scopes, versions, released_fields, missing_scopes, facts, citations],
+                sort_keys=True, separators=(",", ":"),
+            ).encode()).hexdigest()
+            cached = self._idempotent_reads.get((grant_id, idempotency_key))
+            if cached is not None:
+                if cached[0] != fingerprint:
+                    raise PchpRefused("PCHP_IDEMPOTENCY_CONFLICT", "Request or source changed")
+                return cached[1], cached[2]
 
         read_receipt = self.ledger.append(
             event_type="READ",
@@ -409,7 +431,7 @@ class PchpDataDoor:
             read_receipt_hash=read_receipt.hash,
         )
         if idempotency_key:
-            self._idempotent_reads[(grant_id, idempotency_key)] = (envelope, envelope_key)
+            self._idempotent_reads[(grant_id, idempotency_key)] = (fingerprint, envelope, envelope_key)
         return envelope, envelope_key
 
     def revoke_grant(
@@ -421,6 +443,8 @@ class PchpDataDoor:
             raise PchpRefused("PCHP_GRANT_UNKNOWN", grant_id)
         ts_ms = now_ms if now_ms is not None else int(time.time() * 1000)
         stored.revoked = True
+        for key in [k for k in self._idempotent_reads if k[0] == grant_id]:
+            del self._idempotent_reads[key]
         stored.revoked_at_ms = ts_ms
         return self.ledger.append(
             event_type="REVOKE",

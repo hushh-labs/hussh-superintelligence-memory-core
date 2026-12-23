@@ -70,6 +70,10 @@ Efficiency and latency scores count **only** after passing all **16 Layer-1 conf
 > [!TIP]
 > Running `hussh-memory conformance` without `--lmstudio-model` exercises `DeterministicCiDoubleModel` for fast `< 5s` CI plumbing checks (`leaderboard_eligible = false`). Supply `--lmstudio-model <resident-model-id>` to produce a real `leaderboard_eligible = true` telemetry report.
 
+Conformance requires all 16 checks, clean structured responses and a Python process peak of at most 3,584 MiB. The 3,072 MiB comparison is advisory. Neither measurement includes the external LM Studio process or measures sustained phone memory. Run device tests separately. A resident model flag identifies the inference source and does not guarantee semantic accuracy.
+
+LM Studio Qwen requests ask for final JSON with reasoning disabled. Empty, truncated or malformed answers fail closed. Private reasoning is never used as a fallback. Test with a resident model identifier and synthetic input.
+
 ## 3. Layer-2 Blind Review-Queue Judge
 
 Passing JSON schema validation does not prove semantic accuracy: a model that files a dietary allergy under `finance.accounts` or resolves `"next Friday"` to the wrong calendar year looks structurally valid while corrupting personal memory.

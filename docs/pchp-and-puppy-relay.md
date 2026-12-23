@@ -43,21 +43,23 @@ sequenceDiagram
 ## 2. Fail-Closed Scopes, Reserved PKM Branches, and Privacy Guarantees
 
 1. **Unregistered Scopes Fail Closed to Tier 4:** Any requested scope absent from the explicit scope registry automatically resolves to Tier 4 (`CONSENT_REQUIRED`, never auto-disclosed).
-2. **Non-Externalizable Local-Only Domains:** Sensitive domains (`secrets`, `wallet`, `identity`, `financial`, `consent`, `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `runtime_secrets`, `device_intent`) are blocked at the scope boundary so sensitive trees remain strictly on-device.
-3. **Reserved PKM Branch Ownership (`ReservedBranchRegistry`, `v1`):** Feature-owned PKM branches (including `identity._private_agent_preferences` owned by `one_agent_display_name`, `wallet.*` owned by explicit wallet writers including `messages_wallet_add` and `messages_wallet_allow_sharing`, `wallet.artwork`, `financial.*` excluding `agent_memory`, `secrets.*`, `runtime_secrets.*`, `source_library.*`, and `one_wiki.*`) are enforced fail-closed (`PKM_RESERVED_BRANCH_WRITER_FORBIDDEN` for unauthorized or `memory_agent` writers; `PKM_WRITER_UNKNOWN` for uncatalogued writers). Chat memory agents reroute facts into each rule's `agent_memory_sibling` rather than mutating feature branches directly, and internal `_`-prefixed `never`/`never` branches never appear in model prompts or PCHP scope bindings.
+2. **Non-Externalizable Local-Only Domains:** Sensitive domains (`one_todos`, `secrets`, `wallet`, `identity`, `financial`, `consent`, `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `runtime_secrets`, `device_intent`) are blocked at the scope boundary so sensitive trees remain strictly on-device.
+3. **Reserved PKM Branch Ownership (`ReservedBranchRegistry`, `v1`):** Feature-owned PKM branches (including `identity._private_agent_preferences` owned by `one_agent_display_name`, `wallet.*` owned by explicit wallet writers including `messages_wallet_add` and `messages_wallet_allow_sharing`, `wallet.artwork`, `financial.*` excluding `agent_memory`, `secrets.*`, `runtime_secrets.*`, `source_library.*`, and `one_wiki.*`) are enforced fail-closed (`PKM_RESERVED_BRANCH_WRITER_FORBIDDEN` for unauthorized or `memory_agent` writers; `PKM_WRITER_UNKNOWN` for uncatalogued writers). The catalog can suggest an eligible sibling. The host must authorize any new target separately.
 4. **Pairwise Subject Pseudonyms:** Each counterparty receives a distinct length-prefixed HMAC pseudonym (`pairwise_subject_ref`) derived from `(<len>:<requester_id>:<owner_id>)`, preventing two external services from correlating the same person across separate grants.
-5. **Idempotent Retries Without Duplicate Ledger Noise:** Supplying an `idempotency_key` on `read_scoped` or `answer_pchp_request` returns the cached `SealedEnvelope` on retries without appending duplicate `READ` receipts.
+5. **Idempotent retries.** The Door checks the live grant and requested scopes on every read. An unchanged request with the same thread, eligible sources, revisions and idempotency key reuses its sealed response without a duplicate receipt. A changed view requires a fresh request key after authorization.
 
 ## 3. gVisor Private Pod Custody and Prefix-Scoped Storage
 
-When **hussh One** runs outside the local phone-only core, private chat executes exclusively inside per-owner **gVisor Private Pods** (`hussh` Private Sandbox or Bring Your Own Cloud), never inside a shared multi-tenant hub chat runtime. Storage stays partitioned by owner prefix (`prefix-scoped storage`) and sealed with `HCE1` envelopes.
+The following placement policies belong to the host. The standalone library implements local storage and paired frame checks. It cannot establish isolation, routing or key handling on a deployed host. A relay refusal carries code `1008`. The transport owner must close the connection and verify the close on the wire.
 
 | Placement Tier | Runtime Isolation & Storage Boundary | Honest Custody Disclosure |
 | :--- | :--- | :--- |
-| **Owner Vault (Local Core / PKM)** | Encrypted on owner hardware under keys derived from the owner passphrase or device key | Sealed with a key only the owner holds; external relays see ciphertext only |
+| **Owner Vault (Local Core / PKM)** | The host supplies or protects the 32-byte master key. Default custody is ephemeral. | Only claim exclusive owner control when the host and all backups preserve that boundary. |
 | **gVisor Private Pods (`hussh` Private Sandbox)** | Single-use `gVisor`-isolated container per owner (not a microVM), zero mounted service-account tokens, prefix-scoped encrypted object storage, out-of-sandbox default-deny egress proxy | `hussh` operates this managed environment and wraps the pod key under managed custody; never describe the managed control plane as zero-knowledge |
 | **Bring Your Own Cloud (BYOC)** | Dedicated pod and prefix-scoped object storage inside the owner's own cloud account | Information and keys stay in the owner's cloud account under owner-revocable setup and update access |
 | **Local Computer (`Puppy`)** | Outbound sealed WebSocket relay from the owner's computer to the owner's pod, calling only a loopback local model | Zero silent cloud fallback; device frames are sealed end-to-end against the pod's active incarnation epoch |
+
+Migration requires separate evidence for source freeze, recipient key ownership, sealed transfer, destination verification, routing cutover and recovery. This library does not orchestrate migration. A new keyring export does not invalidate an archived keyring.
 
 ## 4. Track B: Sealed Puppy Relay (Phone or Private Pod to Trusted Computer)
 

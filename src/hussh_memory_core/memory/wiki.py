@@ -10,8 +10,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from ..pchp.scope_registry import MEMORY_WRITER, ReservedBranchRegistry
 from ..custody import CustodyRefused, OwnerKeyCustody
-from .blobs import BlobDescriptor, EncryptedBlobStore
+from .blobs import EncryptedBlobStore
 from .cas import ABSENT, CasObjectStore
 from .contracts import (
     WIKI_HOT_MAX_CHARS,
@@ -21,6 +22,7 @@ from .contracts import (
     WikiSourceRef,
     WikiTombstone,
     mint_prefixed_id,
+    require_clean_value,
     strip_secret_spans,
     validate_claim_id,
     validate_domain,
@@ -93,12 +95,32 @@ class EncryptedWikiLibrary:
         custody: OwnerKeyCustody,
         store: CasObjectStore,
         blob_store: EncryptedBlobStore,
+        registry: ReservedBranchRegistry | None = None,
     ) -> None:
         self.custody = custody
         self.store = store
         self.blob_store = blob_store
+        self.registry = registry or ReservedBranchRegistry()
         self._tombstones: dict[str, WikiTombstone] = {}
+        for path in store.list_keys("wiki/tombstones/"):
+            target = path.removeprefix("wiki/tombstones/").removesuffix(".hce")
+            raw, _ = store.get_with_generation(path)
+            opened = custody.open(namespace="wiki_tombstone", item_id=f"tombstone:{target}",
+                                  object_path=path, blob=raw)
+            marker = WikiTombstone.model_validate_json(opened)
+            if marker.target_id != target:
+                raise MemoryRefused("WIKI_TOMBSTONE_MISMATCH")
+            self._tombstones[target] = marker
         self._on_claim_invalidated: list[Any] = []
+
+    def _record_tombstone(self, marker: WikiTombstone) -> None:
+        target = marker.target_id
+        path = f"wiki/tombstones/{target}.hce"
+        sealed = self.custody.seal(namespace="wiki_tombstone", item_id=f"tombstone:{target}",
+                                   object_path=path, plaintext=marker.model_dump_json().encode())
+        if self.store.put_if_generation(path, sealed, ABSENT) is None:
+            raise MemoryRefused("WIKI_TOMBSTONE_CONFLICT")
+        self._tombstones[target] = marker
 
     def register_invalidation_hook(self, callback: Any) -> None:
         """Allow PKM Projection Engine to mark projections `stale` immediately on supersession/forget."""
@@ -134,6 +156,10 @@ class EncryptedWikiLibrary:
             target_domain = validate_domain(target_domain, allow_internal=False)
         if target_item_path is not None:
             target_item_path = validate_item_path(target_item_path)
+        if target_domain and target_item_path:
+            self.registry.require_write(target_domain, target_item_path, MEMORY_WRITER)
+        require_clean_value(structured_value)
+        require_clean_value([s.model_dump(mode="json") for s in sources])
 
         ts = observed_at or _utc_now_iso()
         slug = re.sub(r"[^a-z0-9_]+", "_", f"{folder}_{title}".lower()).strip("_")
@@ -319,8 +345,19 @@ class EncryptedWikiLibrary:
     def forget_page(self, page_id: str, *, erased_at: str | None = None) -> WikiTombstone:
         """Cryptographically shred both the Wiki page key and its compiled Wiki blob key."""
         validate_page_id(page_id)
+        if page_id in self._tombstones:
+            return self._tombstones[page_id]
         existing = self.get_page_optional(page_id)
         ts = erased_at or _utc_now_iso()
+        if existing is not None:
+            for claim in existing.claims:
+                for hook in self._on_claim_invalidated:
+                    hook(
+                        page_id=page_id,
+                        claim_id=claim.claim_id,
+                        page_revision=existing.revision + 1,
+                        reason="owner_forget",
+                    )
         shredded = self.custody.destroy_item_key(page_id)
         self.store.delete(self._head_path(page_id))
 
@@ -339,17 +376,8 @@ class EncryptedWikiLibrary:
             erased_at=ts,
             shredded_key_slots=shredded,
         )
-        self._tombstones[page_id] = tombstone
+        self._record_tombstone(tombstone)
 
-        if existing is not None:
-            for claim in existing.claims:
-                for hook in self._on_claim_invalidated:
-                    hook(
-                        page_id=page_id,
-                        claim_id=claim.claim_id,
-                        page_revision=existing.revision + 1,
-                        reason="owner_forget",
-                    )
         return tombstone
 
     def retract_claim(self, page_id: str, claim_id: str, *, erased_at: str | None = None) -> WikiTombstone:
@@ -362,6 +390,16 @@ class EncryptedWikiLibrary:
         new_claims: list[WikiClaim] = []
         for c in page.claims:
             if c.claim_id == claim_id:
+                if c.status == "retracted":
+                    if claim_id in self._tombstones:
+                        return self._tombstones[claim_id]
+                    # Legacy heads predate persisted markers. Do not edit the page again.
+                    marker = WikiTombstone(
+                        tombstone_id=mint_prefixed_id("wtb", f"claim:{claim_id}:{page.updated_at}".encode()),
+                        target_kind="claim", target_id=claim_id, reason="retracted", erased_at=page.updated_at,
+                    )
+                    self._record_tombstone(marker)
+                    return marker
                 found = True
                 new_claims.append(c.model_copy(update={"status": "retracted"}))
             else:
@@ -370,6 +408,8 @@ class EncryptedWikiLibrary:
             raise MemoryRefused("WIKI_CLAIM_NOT_FOUND", claim_id)
 
         next_rev = page.revision + 1
+        for hook in self._on_claim_invalidated:
+            hook(page_id=page_id, claim_id=claim_id, page_revision=next_rev, reason="retracted")
         active_statements = [c.statement for c in new_claims if c.status == "active"]
         tldr = " ".join(active_statements)[:580] or page.title
         md = render_wiki_page_markdown(
@@ -406,9 +446,7 @@ class EncryptedWikiLibrary:
             erased_at=ts,
             shredded_key_slots=0,
         )
-        self._tombstones[claim_id] = tombstone
-        for hook in self._on_claim_invalidated:
-            hook(page_id=page_id, claim_id=claim_id, page_revision=next_rev, reason="retracted")
+        self._record_tombstone(tombstone)
         return tombstone
 
     def hot_digest(self) -> str:
@@ -436,7 +474,7 @@ class EncryptedWikiLibrary:
 
         for page in self.list_pages():
             for claim in page.claims:
-                if claim.claim_id in self._tombstones:
+                if claim.status == "retracted" or claim.claim_id in self._tombstones:
                     continue
                 if not include_historical and claim.status != "active":
                     continue
@@ -462,7 +500,7 @@ class EncryptedWikiLibrary:
                     budget += serialized_len
 
         for desc in self.blob_store.list_blobs():
-            if desc.origin == "wiki":
+            if desc.origin == "wiki" or "private_turn_source" in desc.tags:
                 continue
             view = self.blob_store.get_blob(desc.blob_id)
             haystack = _tokenize(f"{desc.filename} {' '.join(desc.tags)} {view.text}")
