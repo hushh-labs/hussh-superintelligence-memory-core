@@ -6,7 +6,7 @@
 
 Encrypted storage alone does not make a personal agent intelligent. Keeping personal information clean, accurate, sensitivity-segregated, and contradiction-free over months of unstructured owner messages and documents requires dedicated **operating memory agents** that continuously curate and maintain the store.
 
-**hussh Superintelligence Memory Core** replicates the exact **6-agent operating memory suite** and **Continuous Wiki Maintenance Runner** operated inside [hussh One](https://github.com/hushh-labs/hushh-research), cleanly abstracted onto `LocalModelPort` and the **PCHP** consent boundary so any local model, LoRA adapter, quantized checkpoint, or decoding breakthrough discovered here drops straight back into production with zero ground-up rewrite.
+**hussh Superintelligence Memory Core** exposes six reference contracts over `LocalModelPort`. Four stages prepare per-message changes. Chat consolidation and short-term summarization run separately. The product host controls scheduling.
 
 <p align="center">
   <picture>
@@ -32,6 +32,16 @@ All 6 manifests live in `src/hussh_memory_core/agents/manifests/` and execute ov
 | **05** | `agent_chat_memory_manager` (`chat_memory_manager.yaml`) | Proposes a replacement for the owner’s `memory.md` (`one.memory.md.v1`), honoring `forget` requests, ignoring unverified assistant claims, and rejecting secrets (`markdown`). |
 | **06** | `agent_chat_stm` (`chat_stm.yaml`) | Rewrites the bounded short-term summary (`<= 12,000` chars) with prompt-injection defense and verbatim `cutoff` echo (`summary`, `cutoff`). |
 
+### Host decisions
+
+The single extraction API `capture_memory_turn` returns a pending `proposal` only. It lacks a sensitivity decision. `ingest_blob_with_claim` also seals its source privately. Neither operation publishes the proposal. The blind judge grades proposals without writing them. Only the isolated synthetic harness materializes matching fixture examples. The demo requires the pinned public fixture for that step and reports `pending_captures` for unmatched inputs.
+
+The host must serialize mutations of the local store. Review captures the target revision and object generation before invoking the callback. A changed generation refuses the operation even if the content is identical. Refusals are per segment, so earlier receipts survive a later invalid target. An approved deletion covers the item and its linked active Wiki claim as shown by `forget_scope`.
+
+The raw source is sealed before segmentation and excluded from general Wiki recall. Model output describes a proposed change. The host supplies `confirm(proposal)` to `process_memory_message`. It must authorize that individual operation and return exactly `True` for approval. With no approval the result has `pending_confirmation=True` and `committed=False`. This applies to deletions too. Reserved feature branches refuse the memory writer even with owner review.
+
+An approved restricted or confidential fact goes directly to private PKM if the branch permits that writer. An ordinary Wiki commit and its projection have separate results. A specialist conflict returns a Wiki claim identifier with `projection_state="conflicted"` and `committed=False`. The host must inspect the receipt. The Python result includes stage objects and owner text. Avoid logging it. The benchmark exposes aggregate counts and telemetry by default. Use `--verbose` only for disposable synthetic examples.
+
 ## 2. Continuous Wiki Maintenance, RYOW Barrier, Deletion Fences, and Transactional Review
 
 Alongside the 6 model-backed agents, `src/hussh_memory_core/memory/maintenance.py` and `src/hussh_memory_core/memory/review.py` enforce deterministic encrypted memory hygiene and consistency:
@@ -39,7 +49,7 @@ Alongside the 6 model-backed agents, `src/hussh_memory_core/memory/maintenance.p
 1. **Ciphertext & Digest Lint (`run_maintenance_lint`):** Verifies that 100% of stored CAS objects begin with `HCE1`, enforces the `hot.md <= 8,000` character budget, detects normalized statement-fingerprint duplicates across Wiki pages, and reports stale or `private_candidate` PKM counts.
 2. **5-Outcome Cryptographic `forget` Propagation (`propagate_forget`):** Coordinates erasure across blobs, Wiki claims, and PKM projections while protecting active grant-pinned domains unless explicitly unpinned:
    - `shredded_blob` (per-item encryption key shredded and ciphertext deleted)
-   - `tombstoned_claim` (`wtb_*` tombstone written to the Wiki page)
+   - `tombstoned_claim` (sealed, create-only `wtb_*` marker stored separately from the page)
    - `stale_pkm_projection` (downstream PKM document automatically marked `stale`, `exposure_eligibility = False`)
    - `grant_pinned_protected` (preserved when pinned by an active consent grant unless `force_unpin=True`)
    - `not_found` (clean no-op audit outcome)
@@ -67,4 +77,4 @@ hussh-memory agents-bench
 hussh-memory agents-bench --lmstudio-model google/gemma-4-12b
 ```
 
-The command reports per-agent `t_model_ms`, token counts, schema validity, local-only sensitivity isolation (`local_only_sensitive`), `t_commit_ms`, and `WikiMaintenanceRunner` lint status separately.
+The command reports per-agent timing, token counts, schema validity, aggregate proposal counts, commit timing and lint separately. No approval callback is installed for this command.

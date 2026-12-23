@@ -43,6 +43,7 @@ def test_four_stage_memory_pipeline_isolates_sensitive_facts_locally() -> None:
     node = PersonalIntelligenceNode(owner_id="owner_pipe_test", model=DeterministicCiDoubleModel())
     res = node.process_memory_message(
         message="I am vegetarian.\nMy base salary is 240000 USD per year.",
+        confirm=lambda proposal: True,
         observed_at="2026-12-01T12:00:00+00:00",
     )
     assert res.semantic_boundary_clean is True
@@ -58,20 +59,23 @@ def test_four_stage_memory_pipeline_isolates_sensitive_facts_locally() -> None:
     assert len(career_docs) == 1
     assert career_docs[0].projection_state == "private_candidate"
     assert career_docs[0].exposure_eligibility is False
+    assert not node.wiki.recall("salary")
+    assert all(p.folder != "career" for p in node.wiki.list_pages())
 
 
 def test_ephemeral_commands_and_raw_secrets_are_blocked() -> None:
     node = PersonalIntelligenceNode(owner_id="owner_sec_test", model=DeterministicCiDoubleModel())
+    synthetic_secret = "sk-fixture-" + "0" * 23
     res = node.process_memory_message(
-        message="Hello\nSend this to Priya right now.\nSecret: sk-live-9876543210abcdefghijklmnop",
+        message=f"Hello\nSend this to Priya right now.\nSecret: {synthetic_secret}",
         observed_at="2026-12-01T12:05:00+00:00",
     )
     assert node.pkm.list_documents() == []
-    assert all("sk-live-9876543210" not in s.source_text for s in res.segmentation.segments)
+    assert all(synthetic_secret[:18] not in s.source_text for s in res.segmentation.segments)
 
     # Chat memory manager also rejects any secret span returned in proposed memory.md
     leaky_model = DeterministicCiDoubleModel(
-        scripted_by_schema={"chat_memory_manager": {"markdown": "My key is sk-live-9876543210abcdefghijklmnop"}}
+        scripted_by_schema={"chat_memory_manager": {"markdown": f"My key is {synthetic_secret}"}}
     )
     leaky_node = PersonalIntelligenceNode(owner_id="owner_leaky", model=leaky_model)
     with pytest.raises(MemoryRefused) as exc_info:

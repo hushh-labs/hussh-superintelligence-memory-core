@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MANIFESTS_DIR = Path(__file__).resolve().parent / "manifests"
 
@@ -280,6 +280,11 @@ MergeMode = Literal["create_entity", "extend_entity", "correct_entity", "delete_
 class MergeOutput(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    @field_validator("target_domain", "target_entity_path", mode="before")
+    @classmethod
+    def missing_target(cls, value: Any) -> Any:
+        return "" if value is None else value
+
     merge_mode: MergeMode
     target_domain: str = ""
     target_entity_id: str = ""
@@ -496,10 +501,15 @@ class SegmentedCommitOutcome(BaseModel):
     merge: MergeOutput
     structure: PkmStructureOutput | None = None
     committed: bool = False
+    pending_confirmation: bool = False
+    refusal: str | None = None
+    projection_state: str | None = None
     local_only_sensitive: bool = False
     wiki_claim_id: str | None = None
     pkm_target: str | None = None
     forgotten_items: int = 0
+    forget_scope: Literal["pkm_only", "pkm_and_linked_claim"] | None = None
+    target_revision: int | None = None
 
 
 class MemoryPipelineTurnResult(BaseModel):

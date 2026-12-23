@@ -16,7 +16,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Possessing memory is never permission to share it.** Most AI assistants either forget who you are or upload your private life to someone else's cloud. **hussh Memory Core** keeps your personal memory encrypted on your own hardware, uses compact local models to keep facts accurate as your life changes, and shares information externally only when you explicitly approve each request.
+> **Possessing memory is never permission to share it.** This local reference engine seals stored payloads. The host authenticates the owner, controls key custody, approves writes and issues scoped grants. Use synthetic examples for the CLI demo. Its reproducible test key is unsuitable for private information.
 
 **hussh Superintelligence Memory Core** (`Apache-2.0`) is the open Python memory engine and evaluation harness behind **[hussh One](https://github.com/hushh-labs/hushh-research)**. Researchers, security auditors, and model builders use it to test how compact on-device models organize personal information, protect sensitive details, and answer consent-gated requests with zero cloud calls.
 
@@ -64,15 +64,21 @@ flowchart TB
 
 ## Core Building Blocks
 
-Every building block below is `Live` today and directly tested by the local conformance suite.
+The local suite exercises these reference components with synthetic inputs. It cannot attest to the configuration of a deployed service.
 
-| Building Block | Plain-English Role & Guarantee |
+| Building Block | Reference behavior |
 | :--- | :--- |
 | **[Six Memory Agents](docs/memory-agents.md)** | Read incoming files and chat (including long pastes up to 64,000 characters), separate lasting facts from temporary commands, merge updates behind a Read-Your-Own-Writes barrier, enforce retire-or-abort transactional review, and keep sensitive details local-only. |
-| **[Encrypted Storage & Personal Wiki](docs/memory-and-blobs.md)** | Encrypt every uploaded file, connector snapshot, and compiled wiki note with its own key (`HCE1`) inside prefix-scoped object storage, hydrate durable hash-only deletion fences across restarts, and shred keys permanently on `forget`. |
-| **[Consent Door & Private Relay](docs/pchp-and-puppy-relay.md)** | Require explicit owner approval (**PCHP** consent handshake) before sharing specific fields, enforce reserved PKM branch writers, record every external read in a tamper-evident ledger, and relay heavier tasks privately over incarnation-epoch-bound `X25519` frames with hard `1008` device-role enforcement. |
+| **[Encrypted Storage & Personal Wiki](docs/memory-and-blobs.md)** | Encrypt every uploaded file, connector snapshot, and compiled wiki note with its own key (`HCE1`) inside prefix-scoped object storage, hydrate durable hash-only deletion fences across restarts, and destroy the active item keys on blob or page erasure. Retire offline key copies separately. |
+| **[Consent Door & Private Relay](docs/pchp-and-puppy-relay.md)** | Require explicit owner approval (**PCHP** consent handshake) before sharing specific fields, enforce reserved PKM branch writers, record authorized reads in a hash-chained ledger, and validate incarnation-bound relay frames. A device-role refusal signals `1008` to the transport owner. |
 | **[Local-Only Model Runtime](docs/extension-guide.md)** | Connect strictly to a local open-weight model (`localhost` / LM Studio) with zero cloud fallbacks and measure model latency separately from storage encryption speed. |
 | **[Two-Layer Evaluation Harness](docs/harness-and-tracks.md)** | Check 16 security and memory rules automatically, then grade answer accuracy with a blind judge using hidden control cases that invalidate flawed runs. |
+
+### Custody and approval
+
+The local library accepts owner key material or creates an ephemeral key. A managed Private Pod uses operator-managed key wrapping. In BYOC the owner controls the destination account and access policy. Migration, control-plane isolation and WebSocket closure require independent deployment evidence. See [placement boundaries](docs/pchp-and-puppy-relay.md).
+
+`process_memory_message` seals the source first. The host supplies a per-proposal `confirm` callback to authorize the exact change before a Wiki or PKM commit. A pending or refused result is not a save. Restricted and confidential proposals stay out of ordinary Wiki pages. See [the host contract](docs/memory-agents.md).
 
 ## Run It Locally
 
@@ -90,6 +96,8 @@ hussh-memory agents-bench
 hussh-memory demo --store-dir .local_store/demo_arjun
 hussh-memory inspect --store-dir .local_store/demo_arjun
 ```
+
+The default commands use a deterministic CI double. They do not qualify a model or device. The 16 checks and the Python process peak RSS limit must pass for a successful conformance result. A separate model server and phone memory require independent measurement. Benchmark output excludes proposal contents unless you request `--verbose`.
 
 ### Test Against a Live Local Model (LM Studio)
 

@@ -47,6 +47,14 @@ Every stored blob, Wiki page revision, and PKM document is encrypted before touc
 - **Blob erasure.** `forget_blob` destroys the blob key, deletes the ciphertext and records a `wtb_*` tombstone in the current store instance.
 - **Wiki erasure.** `forget_page` destroys the page and compiled Markdown blob keys, deletes the page head and compiled blob, and notifies registered claim invalidation hooks. The PKM hook marks affected projections stale. For individual claims, `WikiMaintenanceRunner.propagate_forget` handles grant pins and claim retraction separately.
 
+Wiki markers live under `wiki/tombstones/` with separate custody from the erased target. Reopen with the same store and restored owner keyring. PKM rebuilds its reverse links from the stored projection provenance. Claim retraction suppresses recall and marks linked projections stale. Page history may retain the retracted statement. Blob and page erasure destroy the current keys. Retire older keyring copies separately.
+
+The low-level `forget_blob` operation covers the source alone. Use `maintenance.propagate_forget(blob_id=...)` to retract Wiki claims citing that blob and mark their current PKM projections stale and ineligible before shredding it. Independently authored PKM records, encrypted history and offline copies have separate lifetimes. An approved chat deletion removes the reviewed PKM item and retracts its linked active claim when present. Its receipt distinguishes `pkm_only` from `pkm_and_linked_claim`. It does not erase the original message or other facts from the same file.
+
+Unreadable PKM records remain occupied. Point reads refuse them. Enumeration isolates them and maintenance lint reports a count. The Door skips them without Wiki fallback. Authorized cleanup can remove a damaged or already shredded record by exact key, subject to the same branch and pin checks. A zero return counts destroyed key slots, so it can also mean the key was already gone.
+
+The maintenance runner resolves all supplied targets and protection domains before mutation. The node consults its current grants as well as caller-supplied pins. Restore external grant state before maintenance after restart. `force_unpin` is an explicit trusted host override and does not revoke a grant. Use the page operation to erase compiled Wiki blobs.
+
 ### Chat memory deletion
 
 Blob contents, Wiki pages and claim summaries never feed the chat deletion fence automatically. If the same fact appears in `memory.md`, the owner must also remove it there.
@@ -77,11 +85,13 @@ While the Personal Wiki excels at readable synthesis and citations, downstream a
 
 | Safety Fence | Trigger Condition | Enforced Behavior |
 | :--- | :--- | :--- |
-| **Sensitivity Segregation (`NON_EXTERNALIZABLE_DOMAINS`)** | Target domain is `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `secrets`, `runtime_secrets`, `wallet`, `device_intent`, `consent`, `identity`, or `financial` | Blocked from external Wiki claim targets and PCHP scope bindings (`PKM_DOMAIN_NON_EXTERNALIZABLE`); stays strictly under local owner custody |
-| **Reserved PKM Branch Guard (`ReservedBranchRegistry`)** | Write targets a feature-owned branch (`identity._private_agent_preferences`, `wallet.*`, `financial.*`, etc.) from an unlisted or `memory_agent` writer | Refused fail-closed (`PKM_RESERVED_BRANCH_WRITER_FORBIDDEN` or `PKM_WRITER_UNKNOWN`); chat agents reroute facts into `agent_memory_sibling` |
+| **Sensitivity Segregation (`NON_EXTERNALIZABLE_DOMAINS`)** | Target domain is `one_todos`, `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `secrets`, `runtime_secrets`, `wallet`, `device_intent`, `consent`, `identity`, or `financial` | Blocked from external Wiki claim targets and PCHP scope bindings (`PKM_DOMAIN_NON_EXTERNALIZABLE`); stays strictly under local owner custody |
+| **Reserved PKM Branch Guard (`ReservedBranchRegistry`)** | Write targets a feature-owned branch (`identity._private_agent_preferences`, `wallet.*`, `financial.*`, etc.) from an unlisted or `memory_agent` writer | Refused fail-closed (`PKM_RESERVED_BRANCH_WRITER_FORBIDDEN` or `PKM_WRITER_UNKNOWN`); a sibling suggestion still needs authorization |
 | **Specialist Authority Guard** | An authoritative `specialist` record already holds a different value at `(domain, item_path)` | Wiki projection refuses to overwrite the specialist record and writes a `state="conflicted"` receipt (`exposure_eligibility = False`) |
-| **Anti-Broadening Consent Fence** | An active PCHP grant already covers `domain`, and the Autowriter discovers a brand-new leaf under that domain | New leaf is saved with `state="private_candidate"` and `exposure_eligibility = False` so existing external grants can never silently widen to newly captured personal facts |
+| **Anti-Broadening Consent Fence** | An active grant covers the domain, or a previous projection awaits review | A private candidate stays ineligible on repeats and edits. Only the current receipt may promote a reviewable projection. Local-only records remain private. |
 | **Secret Sanitization** | Claim text or structured value contains raw API keys, private key material, or `HFG:` capability handles | Rejected prior to persistence (`WIKI_SECRET_REJECTED` / `PKM_SECRET_REJECTED`) |
+
+Host code supplies a trusted `HostWriter` from `pchp.scope_registry` for feature operations after verifying identity, authorization mode and required capabilities. Never construct this authority from model JSON. Ordinary direct calls trust the host. An explicit owner edit of a materialized record can be visible under an active grant. Use a private candidate for a change that needs separate release approval. Grants are in memory. Restore them from host authority on restart. The catalog is enforced on feature writes and deletes. The core is an in-process library without isolation from its caller.
 
 ## 4. Canonical Prefixed Identifier Reference
 

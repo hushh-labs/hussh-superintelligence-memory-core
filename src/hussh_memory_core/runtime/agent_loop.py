@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 import time
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -11,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from ..agents import MemoryPipelineTurnResult, OperatingMemoryAgentPipeline
+from ..agents.contracts import SegmentedCommitOutcome
 from ..custody import OwnerKeyCustody
 from ..memory import (
     CasObjectStore,
@@ -28,6 +30,7 @@ from ..memory import (
     WikiSourceRef,
     mint_prefixed_id,
 )
+from ..memory.contracts import require_clean_value
 from ..pchp import (
     PchpDataDoor,
     PuppyRelayEndpoint,
@@ -122,13 +125,33 @@ class ExecutionTrace(BaseModel):
         return self.model_invoked and not self.substituted_fields and not self.skipped_stages
 
 
+class CaptureProposal(BaseModel):
+    """Untrusted extraction. This schema provides no sensitivity or approval evidence."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    folder: str
+    title: str
+    topic_key: str
+    statement: str
+    structured_value: Any
+    target_domain: str | None
+    target_item_path: str | None
+
+
 @dataclass(frozen=True)
 class CaptureTurnResult:
-    page_revision: WikiPageRevision
-    claim: WikiClaim
-    superseded_claim_ids: tuple[str, ...]
-    projection_receipt: WikiProjectionReceipt | None
+    proposal: CaptureProposal
+    source: WikiSourceRef
+    observed_at: str
     trace: ExecutionTrace
+    page_revision: WikiPageRevision | None = None
+    claim: WikiClaim | None = None
+    superseded_claim_ids: tuple[str, ...] = ()
+    projection_receipt: WikiProjectionReceipt | None = None
+
+    @property
+    def pending_confirmation(self) -> bool:
+        return self.claim is None
 
 
 @dataclass(frozen=True)
@@ -185,19 +208,22 @@ class PersonalIntelligenceNode:
         self.custody = custody or OwnerKeyCustody(owner_id=owner_id)
         self.store = store or InMemoryCasStore()
         self.blobs = EncryptedBlobStore(custody=self.custody, store=self.store)
-        self.wiki = EncryptedWikiLibrary(custody=self.custody, store=self.store, blob_store=self.blobs)
-        self.pkm = EncryptedPkmStore(custody=self.custody, store=self.store)
+        self.reserved_branches = ReservedBranchRegistry()
+        self.wiki = EncryptedWikiLibrary(
+            custody=self.custody, store=self.store, blob_store=self.blobs, registry=self.reserved_branches
+        )
+        self.pkm = EncryptedPkmStore(custody=self.custody, store=self.store, registry=self.reserved_branches)
         self.pkm.attach_wiki_invalidation(self.wiki)
         self.deletion_fence = EncryptedDeletionFenceStore(custody=self.custody, store=self.store)
         self.write_barrier = MemoryWriteBarrier()
-        self.reserved_branches = ReservedBranchRegistry()
+        self.data_door = PchpDataDoor(custody=self.custody, wiki=self.wiki, pkm=self.pkm)
         self.maintenance = WikiMaintenanceRunner(
             store=self.store,
             blobs=self.blobs,
             wiki=self.wiki,
             pkm=self.pkm,
+            active_recipients=self.data_door.active_recipient_count_for_domain,
         )
-        self.data_door = PchpDataDoor(custody=self.custody, wiki=self.wiki, pkm=self.pkm)
         self.model = model
         self.memory_agents = OperatingMemoryAgentPipeline(model=model)
 
@@ -225,6 +251,7 @@ class PersonalIntelligenceNode:
         origin: str = "files",
         filename: str = "owner_turn.txt",
         reserved_branches: tuple[tuple[str, str], ...] | None = None,
+        confirm: Callable[[SegmentedCommitOutcome], bool] | None = None,
     ) -> MemoryPipelineTurnResult:
         """Execute the full 4-stage operating Memory Agent pipeline on an owner message."""
         self.write_barrier.await_readable()
@@ -240,6 +267,7 @@ class PersonalIntelligenceNode:
             origin=origin,
             filename=filename,
             reserved_branches=effective_reserved,
+            confirm=confirm,
         )
         self.write_barrier.record_direct_commit()
         return result
@@ -257,7 +285,7 @@ class PersonalIntelligenceNode:
         target_item_path: str | None = None,
         observed_at: str | None = None,
     ) -> CaptureTurnResult:
-        """Run model semantic extraction (`T_model`), then encrypted Wiki + PKM commit (`T_commit`)."""
+        """Extract a proposal only. Use process_memory_message for classified, reviewed writes."""
         prompt_obj = {
             "utterance": utterance,
             "topic_key": topic_key,
@@ -274,46 +302,21 @@ class PersonalIntelligenceNode:
             schema_name="memory_capture",
             json_schema=MEMORY_CAPTURE_JSON_SCHEMA,
         )
-        parsed = json.loads(turn_out.content)
-
-        t_commit_start = time.perf_counter()
-        rev, claim, superseded = self.wiki.upsert_claim(
-            folder=str(parsed["folder"]),
-            title=str(parsed["title"]),
-            topic_key=str(parsed["topic_key"]),
-            statement=str(parsed["statement"]),
-            sources=(source_ref,),
-            structured_value=parsed.get("structured_value"),
-            target_domain=parsed.get("target_domain"),
-            target_item_path=parsed.get("target_item_path"),
-            observed_at=observed_at or source_ref.observed_at,
-        )
-        proj_receipt: WikiProjectionReceipt | None = None
-        if claim.target_domain and claim.target_item_path:
-            active_recipients = self.data_door.active_recipient_count_for_domain(claim.target_domain)
-            proj_receipt = self.pkm.project_wiki_claim(
-                page_id=rev.page_id,
-                page_revision=rev.revision,
-                claim=claim,
-                active_recipient_count=active_recipients,
-            )
-        t_commit_ms = (time.perf_counter() - t_commit_start) * 1000.0
-
-        trace = ExecutionTrace(
-            track="track_a_phone",
-            model_id=turn_out.model_id,
-            is_ci_test_double=turn_out.is_ci_test_double,
-            model_invoked=True,
-            t_model_ms=turn_out.t_model_ms,
-            t_commit_ms=round(t_commit_ms, 3),
-            total_tokens=turn_out.total_tokens,
-        )
+        proposal = CaptureProposal.model_validate_json(turn_out.content)
+        require_clean_value(proposal.model_dump(mode="json"))
         return CaptureTurnResult(
-            page_revision=rev,
-            claim=claim,
-            superseded_claim_ids=tuple(superseded),
-            projection_receipt=proj_receipt,
-            trace=trace,
+            proposal=proposal,
+            source=source_ref,
+            observed_at=observed_at or source_ref.observed_at,
+            trace=ExecutionTrace(
+                track="track_a_phone",
+                model_id=turn_out.model_id,
+                is_ci_test_double=turn_out.is_ci_test_double,
+                model_invoked=True,
+                t_model_ms=turn_out.t_model_ms,
+                t_commit_ms=0.0,
+                total_tokens=turn_out.total_tokens,
+            ),
         )
 
     def answer_pchp_request(
@@ -418,12 +421,13 @@ class PersonalIntelligenceNode:
         target_item_path: str | None = None,
         observed_at: str = "2026-12-01T00:00:00+00:00",
     ) -> CaptureTurnResult:
-        """Convenience pipeline ingesting a `files` or `connector:*` blob and recording a cited claim."""
+        """Seal a private source and propose a claim without publishing it to Wiki or PKM."""
         desc = self.blobs.put_blob(
             origin=origin,
             filename=filename,
             payload=payload,
             media_type=media_type,
+            tags=("private_turn_source",),
             observed_at=observed_at,
         )
         src = WikiSourceRef(

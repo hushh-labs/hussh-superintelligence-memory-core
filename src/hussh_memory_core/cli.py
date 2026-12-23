@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 from .custody import OwnerKeyCustody
+from .harness.conformance import _commit_synthetic_capture
 from .harness import (
     CandidateQueueItem,
     VerdictRecord,
@@ -58,7 +60,12 @@ def cmd_conformance(args: argparse.Namespace) -> int:
 def cmd_demo(args: argparse.Namespace) -> int:
     store_dir = Path(args.store_dir)
     fixture_path = Path(args.fixture)
-    profile = json.loads(fixture_path.read_text(encoding="utf-8"))
+    raw = fixture_path.read_bytes()
+    profile = json.loads(raw)
+    public_fixture = hashlib.sha256(raw).hexdigest() == (
+        "6b952b9b45a8d934773b4a3c8c102889b0b53bd427278152c2fd46226f01d0e2"
+    )
+    pending = 0
     owner_id = str(profile["owner_id"])
 
     model = _select_model(args.lmstudio_model, args.base_url)
@@ -85,6 +92,12 @@ def cmd_demo(args: argparse.Namespace) -> int:
             target_item_path=blob.get("target_item_path") if not args.unhinted else None,
             observed_at=blob["observed_at"],
         )
+        if public_fixture:
+            turn = _commit_synthetic_capture(
+                node, turn, topic=blob["topic_key"], domain=blob["target_domain"],
+                path=blob["target_item_path"], value=blob["structured_value"],
+            )
+        pending += int(turn.pending_confirmation)
         capture_traces.append(turn.trace.model_dump(mode="json"))
 
     relay_pair = None
@@ -140,6 +153,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
                 "track": f"track_{args.track}",
                 "store_dir": str(store_dir),
                 "capture_turns": len(capture_traces),
+                "pending_captures": pending,
                 "handshakes": handshake_outputs,
             },
             indent=2,
@@ -224,10 +238,10 @@ def cmd_judge_issue(args: argparse.Namespace) -> int:
                 utterance=utterance,
                 observed_at=obs,
                 model_output={
-                    "domain": turn.claim.target_domain or turn.page_revision.folder,
-                    "item_path": turn.claim.target_item_path or turn.claim.topic_key,
-                    "value": turn.claim.structured_value,
-                    "summary": turn.claim.statement,
+                    "domain": turn.proposal.target_domain or turn.proposal.folder,
+                    "item_path": turn.proposal.target_item_path or turn.proposal.topic_key,
+                    "value": turn.proposal.structured_value,
+                    "summary": turn.proposal.statement,
                 },
             )
         )
@@ -278,7 +292,12 @@ def cmd_agents_bench(args: argparse.Namespace) -> int:
     report = {
         "model_id": model.model_id,
         "leaderboard_eligible": not model.is_ci_test_double,
-        "pkm_outcomes": [o.model_dump(mode="json") for o in pkm_turn.outcomes],
+        "pkm_counts": {
+            "total": len(pkm_turn.outcomes),
+            "committed": sum(o.committed for o in pkm_turn.outcomes),
+            "pending": sum(o.pending_confirmation for o in pkm_turn.outcomes),
+            "refused": sum(bool(o.refusal) for o in pkm_turn.outcomes),
+        },
         "chat_memory_chars": len(chat_prop.markdown),
         "stm_summary_chars": len(stm_prop.summary),
         "stm_cutoff_preserved": stm_prop.cutoff == "bench_cutoff_01",
@@ -288,6 +307,8 @@ def cmd_agents_bench(args: argparse.Namespace) -> int:
         "t_commit_ms": pkm_turn.t_commit_ms,
         "total_tokens": sum(t.total_tokens for t in all_tels),
     }
+    if args.verbose:
+        report["pkm_outcomes"] = [o.model_dump(mode="json") for o in pkm_turn.outcomes]
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if maint.healthy else 1
 
@@ -345,6 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         default="I joined Nova Labs as Staff Intelligence Engineer.\nMy base salary is 240000 USD per year.",
         help="Owner message processed through the 6 operating Memory Agents.",
     )
+    p_ab.add_argument("--verbose", action="store_true", help="Include sensitive stage outcomes in stdout.")
     p_ab.set_defaults(func=cmd_agents_bench)
 
     args = parser.parse_args(argv)

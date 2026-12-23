@@ -31,7 +31,7 @@ class CasObjectStore(Protocol):
         self, path: str, payload: bytes, expected: ObjectVersion
     ) -> ObjectVersion | None: ...
     def list_keys(self, prefix: str = "") -> list[str]: ...
-    def delete(self, path: str) -> bool: ...
+    def delete(self, path: str, *, expected: ObjectVersion | None = None) -> bool: ...
     def raw_bytes_for_audit(self, path: str) -> bytes | None: ...
 
 
@@ -66,7 +66,9 @@ class InMemoryCasStore:
     def list_keys(self, prefix: str = "") -> list[str]:
         return sorted(k for k in self._objects if k.startswith(prefix))
 
-    def delete(self, path: str) -> bool:
+    def delete(self, path: str, *, expected: ObjectVersion | None = None) -> bool:
+        if expected is not None and self.get_with_generation(path)[1] != expected:
+            return False
         return self._objects.pop(path, None) is not None
 
     def raw_bytes_for_audit(self, path: str) -> bytes | None:
@@ -140,9 +142,11 @@ class FileSystemCasStore:
         gens: dict[str, int] = meta["generations"]  # type: ignore[assignment]
         return sorted(k for k in gens if k.startswith(prefix))
 
-    def delete(self, path: str) -> bool:
+    def delete(self, path: str, *, expected: ObjectVersion | None = None) -> bool:
         meta = self._read_meta()
         gens: dict[str, int] = meta["generations"]  # type: ignore[assignment]
+        if expected is not None and str(gens.get(path)) != expected.token:
+            return False
         existed = gens.pop(path, None) is not None
         target = self._resolve_safe(path)
         if target.exists():
