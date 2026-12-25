@@ -26,6 +26,7 @@ NON_EXTERNALIZABLE_DOMAINS: frozenset[str] = frozenset(
         "financial",
         "identity",
         "consent",
+        "kyc",
         "kyc_connector",
         "kyc_workflow",
         "runtime_secrets",
@@ -48,6 +49,8 @@ _DOMAIN_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _ITEM_PATH_RE = re.compile(r"^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*){0,15}$")
 
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # Protocol field syntax only. Screen opaque bearer values before vendor-specific spans.
+    re.compile(r"(?i)\bauthorization[ \t]*:[ \t]*bearer[ \t]+[a-z0-9._~+/-]+=*"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),

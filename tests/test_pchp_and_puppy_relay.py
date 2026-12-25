@@ -316,7 +316,7 @@ def test_reserved_pkm_branches_sync_and_writer_enforcement() -> None:
 
     # PCHP scope registry refuses binding any scope to non-externalizable or shareable=never reserved branch
     scope_reg = PchpScopeRegistry()
-    for internal_domain in ("one_living_sources", "kyc_connector", "kyc_workflow"):
+    for internal_domain in ("one_living_sources", "kyc", "kyc_connector", "kyc_workflow"):
         with pytest.raises(ValueError, match="non-externalizable"):
             scope_reg.register(
                 ScopeBinding(

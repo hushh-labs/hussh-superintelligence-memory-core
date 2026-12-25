@@ -43,6 +43,7 @@ from .contracts import (
 )
 
 if TYPE_CHECKING:
+    from ..memory.cas import ObjectVersion
     from ..runtime.agent_loop import PersonalIntelligenceNode
     from ..runtime.local_model import LocalModelPort
 
@@ -380,6 +381,84 @@ class OperatingMemoryAgentPipeline:
 
         outcomes: list[SegmentedCommitOutcome] = []
 
+        # Stage only model-identified replacements of an existing leaf. Every
+        # segment still has an outcome, indexed by its original source position.
+        corrections: dict[tuple[str, str], tuple[int, ObjectVersion]] = {}
+
+        def commit(
+            idx: int, domain: str, path: str, generation: ObjectVersion,
+            needs_review: bool = True, linked: tuple[str, str] | None = None,
+        ) -> None:
+            nonlocal t_commit_total_ms
+            proposal = outcomes[idx - 1]
+            deleting = proposal.merge.merge_mode == "delete_entity"
+            private = proposal.local_only_sensitive
+            struct_out = proposal.structure
+            pending = proposal.model_copy(update={"pending_confirmation": True})
+            try:
+                if (confirm is None and needs_review) or (
+                    confirm is not None and confirm(pending.model_copy(deep=True)) is not True
+                ):
+                    outcomes[idx - 1] = pending
+                    return
+
+                # Check before any Wiki change, then carry the same generation to storage.
+                started = time.perf_counter()
+                node.pkm.check_writable_generation(domain, path, generation)
+                if deleting:
+                    if linked:
+                        statements = [
+                            c.statement for page in node.wiki.list_pages() for c in page.claims
+                            if c.target_domain == domain and c.target_item_path == path
+                            and (c.claim_id == linked[1] or c.status == "superseded")
+                        ]
+                        node.record_chat_memory_transition(
+                            previous_markdown="\n".join(statements), next_markdown=""
+                        )
+                    forgotten = node.pkm.forget_document(
+                        domain, path, writer=MEMORY_WRITER, expected_generation=generation,
+                    )
+                    proposal = proposal.model_copy(update={"forgotten_items": forgotten, "forget_scope": "pkm_only"})
+                    if linked:
+                        node.wiki.retract_claim(*linked)
+                        proposal = proposal.model_copy(update={"forget_scope": "pkm_and_linked_claim"})
+                    result = proposal.model_copy(update={"committed": forgotten > 0})
+                else:
+                    assert struct_out is not None
+                    src_ref = WikiSourceRef(
+                        source_id=mint_prefixed_id("wsr", f"{raw_blob.blob_id}:seg:{idx}".encode("utf-8")),
+                        kind="blob_object", ref_id=raw_blob.blob_id, observed_at=observed_at,
+                        excerpt=proposal.source_text[:160],
+                    )
+                    concise = _project_value(struct_out.candidate_payload) if struct_out.candidate_payload else proposal.source_text
+                    if private:
+                        doc = node.pkm.put_document(
+                            domain=domain, item_path=path, value=struct_out.candidate_payload or concise,
+                            source_refs=(src_ref,), writer=MEMORY_WRITER, local_only=True,
+                            expected_generation=generation, updated_at=observed_at,
+                        )
+                        result = proposal.model_copy(update={"committed": True, "projection_state": doc.projection_state})
+                    else:
+                        rev, claim, _ = node.wiki.upsert_claim(
+                            folder=domain, title=f"{domain.replace('_', ' ').title()} Memory",
+                            topic_key=f"{domain}.{path}", statement=proposal.source_text,
+                            sources=(src_ref,), structured_value=concise, target_domain=domain,
+                            target_item_path=path, observed_at=observed_at,
+                        )
+                        proposal = proposal.model_copy(update={"wiki_claim_id": claim.claim_id})
+                        receipt = node.pkm.project_wiki_claim(
+                            page_id=rev.page_id, page_revision=rev.revision, claim=claim,
+                            expected_generation=generation,
+                        )
+                        result = proposal.model_copy(update={
+                            "committed": receipt.state != "conflicted", "refusal": receipt.conflict_reason,
+                            "projection_state": receipt.state,
+                        })
+                t_commit_total_ms += (time.perf_counter() - started) * 1000.0
+                outcomes[idx - 1] = result
+            except MemoryRefused as exc:
+                outcomes[idx - 1] = proposal.model_copy(update={"refusal": exc.code})
+
         for idx, seg in enumerate(seg_out.segments, start=1):
             existing_docs = node.pkm.list_documents()
             current_domains = sorted({d.domain for d in existing_docs})
@@ -469,10 +548,21 @@ class OperatingMemoryAgentPipeline:
                             raise MemoryRefused("PKM_TARGET_MISMATCH")
                 domain = validate_domain(domain, allow_internal=True)
                 path = validate_item_path(path)
+                key = (domain, path)
+                correction = intent_out.mutation_intent == "correct" and merge_out.merge_mode == "correct_entity"
+                # A different operation at this leaf must see the preceding write.
+                if not correction and key in corrections:
+                    earlier, version = corrections.pop(key)
+                    commit(earlier, domain, path, version)
                 existing, generation = node.pkm.get_document_with_generation(domain, path)
                 private = bool(existing and existing.local_only) or (
                     proposal.structure is not None and _has_sensitive_label(proposal.structure, path)
                 )
+                if key in corrections:
+                    earlier, version = corrections[key]
+                    if generation != version:
+                        raise MemoryRefused("PKM_CAS_CONFLICT")
+                    private = private or outcomes[earlier - 1].local_only_sensitive
                 proposal = proposal.model_copy(update={
                     "pkm_target": f"{domain}.{path}", "target_revision": existing.revision if existing else 0,
                     "local_only_sensitive": private,
@@ -487,10 +577,10 @@ class OperatingMemoryAgentPipeline:
                         for e in existing_entities
                     ):
                         raise MemoryRefused("PKM_DOCUMENT_NOT_FOUND")
+                linked = None
                 if deleting:
                     if node.data_door.active_recipient_count_for_domain(domain):
                         raise MemoryRefused("PKM_GRANT_PINNED")
-                    linked = None
                     if existing.writer_authority == "wiki_projection" and existing.source_refs:
                         ref = existing.source_refs[-1]
                         linked = next((
@@ -505,7 +595,6 @@ class OperatingMemoryAgentPipeline:
                         "wiki_claim_id": linked[1] if linked else None,
                     })
 
-                pending = proposal.model_copy(update={"pending_confirmation": True}, deep=True)
                 # A callback is always a veto. Silent writes require both model stages
                 # and an ordinary, unshared, new owner fact. Files are evidence only.
                 needs_review = (
@@ -518,67 +607,18 @@ class OperatingMemoryAgentPipeline:
                     or (merge_out.target_domain and merge_out.target_domain != domain)
                     or node.data_door.active_recipient_count_for_domain(domain) > 0
                 )
-                if (confirm is None and needs_review) or (
-                    confirm is not None and confirm(pending.model_copy(deep=True)) is not True
-                ):
-                    outcomes.append(pending)
-                    continue
-
-                # Check before any Wiki change, then carry the same generation to storage.
-                started = time.perf_counter()
-                node.pkm.check_writable_generation(domain, path, generation)
-                if deleting:
-                    if linked:
-                        statements = [
-                            c.statement for page in node.wiki.list_pages() for c in page.claims
-                            if c.target_domain == domain and c.target_item_path == path
-                            and (c.claim_id == linked[1] or c.status == "superseded")
-                        ]
-                        node.record_chat_memory_transition(
-                            previous_markdown="\n".join(statements), next_markdown=""
-                        )
-                    forgotten = node.pkm.forget_document(
-                        domain, path, writer=MEMORY_WRITER, expected_generation=generation,
-                    )
-                    proposal = proposal.model_copy(update={"forgotten_items": forgotten, "forget_scope": "pkm_only"})
-                    if linked:
-                        node.wiki.retract_claim(*linked)
-                        proposal = proposal.model_copy(update={"forget_scope": "pkm_and_linked_claim"})
-                    result = proposal.model_copy(update={"committed": forgotten > 0})
+                outcomes.append(proposal)
+                if correction:
+                    # An earlier correction stays in the turn as a no-write outcome.
+                    # Review only the replacement, never retry the precursor on veto.
+                    corrections[key] = (idx, generation)
                 else:
-                    src_ref = WikiSourceRef(
-                        source_id=mint_prefixed_id("wsr", f"{raw_blob.blob_id}:seg:{idx}".encode("utf-8")),
-                        kind="blob_object", ref_id=raw_blob.blob_id, observed_at=observed_at,
-                        excerpt=seg.source_text[:160],
-                    )
-                    concise = _project_value(struct_out.candidate_payload) if struct_out.candidate_payload else seg.source_text
-                    if private:
-                        doc = node.pkm.put_document(
-                            domain=domain, item_path=path, value=struct_out.candidate_payload or concise,
-                            source_refs=(src_ref,), writer=MEMORY_WRITER, local_only=True,
-                            expected_generation=generation, updated_at=observed_at,
-                        )
-                        result = proposal.model_copy(update={"committed": True, "projection_state": doc.projection_state})
-                    else:
-                        rev, claim, _ = node.wiki.upsert_claim(
-                            folder=domain, title=f"{domain.replace('_', ' ').title()} Memory",
-                            topic_key=f"{domain}.{path}", statement=seg.source_text,
-                            sources=(src_ref,), structured_value=concise, target_domain=domain,
-                            target_item_path=path, observed_at=observed_at,
-                        )
-                        proposal = proposal.model_copy(update={"wiki_claim_id": claim.claim_id})
-                        receipt = node.pkm.project_wiki_claim(
-                            page_id=rev.page_id, page_revision=rev.revision, claim=claim,
-                            expected_generation=generation,
-                        )
-                        result = proposal.model_copy(update={
-                            "committed": receipt.state != "conflicted", "refusal": receipt.conflict_reason,
-                            "projection_state": receipt.state,
-                        })
-                t_commit_total_ms += (time.perf_counter() - started) * 1000.0
-                outcomes.append(result)
+                    commit(idx, domain, path, generation, needs_review, linked)
             except MemoryRefused as exc:
                 outcomes.append(proposal.model_copy(update={"refusal": exc.code}))
+
+        for (domain, path), (idx, generation) in corrections.items():
+            commit(idx, domain, path, generation)
 
         t_model_total = round(sum(t.t_model_ms for t in telemetries), 3)
         total_tokens = sum(t.total_tokens for t in telemetries)
