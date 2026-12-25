@@ -534,7 +534,7 @@ class SegmentedCommitOutcome(BaseModel):
     wiki_claim_id: str | None = None
     pkm_target: str | None = None
     forgotten_items: int = 0
-    forget_scope: Literal["pkm_only", "pkm_and_linked_claim"] | None = None
+    forget_scope: Literal["pkm_only", "pkm_and_linked_claim", "record_part"] | None = None
     target_revision: int | None = None
 
 

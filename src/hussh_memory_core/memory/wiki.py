@@ -15,6 +15,7 @@ from ..custody import CustodyRefused, OwnerKeyCustody
 from .blobs import EncryptedBlobStore
 from .cas import ABSENT, CasObjectStore
 from .contracts import (
+    MAX_CLAIM_CHARS,
     WIKI_HOT_MAX_CHARS,
     WIKI_RETRIEVED_MAX_CHARS,
     MemoryRefused,
@@ -39,6 +40,30 @@ def _tokenize(text: str) -> set[str]:
     tokens = {tok for tok in re.findall(r"[a-z0-9]{2,}", text.lower())}
     tokens.update(tok for tok in re.findall(r"[a-z0-9_]{2,}", text.lower()))
     return tokens
+
+
+def describe_value(value: Any) -> str:
+    """Write a saved record as plain text, using only what the record holds."""
+    if isinstance(value, dict):
+        return ", ".join(f"{str(key).replace('_', ' ')}: {describe_value(item)}" for key, item in value.items())
+    if isinstance(value, (list, tuple)):
+        return "; ".join(describe_value(item) for item in value)
+    return str(value)
+
+
+def _restate(claim: WikiClaim) -> WikiClaim:
+    """Describe a fact from its own record once a neighbour is forgotten.
+
+    The owner's sentence was written while the forgotten item still existed, so it can
+    count it, rank against it or name it. The original stays readable through its source.
+    """
+    if claim.structured_value in (None, "", {}, []):
+        return claim
+    statement = describe_value(claim.structured_value)
+    if not statement.strip() or len(statement) > MAX_CLAIM_CHARS:
+        return claim
+    sources = tuple(source.model_copy(update={"excerpt": ""}) for source in claim.sources)
+    return claim.model_copy(update={"statement": statement, "sources": sources})
 
 
 class WikiPageRevision(BaseModel):
@@ -397,6 +422,8 @@ class EncryptedWikiLibrary:
         ts = erased_at or _utc_now_iso()
         found = False
         new_claims: list[WikiClaim] = []
+        target = next((c.target_item_path for c in page.claims if c.claim_id == claim_id), None)
+        collection = target.rpartition(".")[0] if target else ""
         for c in page.claims:
             if c.claim_id == claim_id:
                 if c.status == "retracted":
@@ -411,6 +438,11 @@ class EncryptedWikiLibrary:
                     return marker
                 found = True
                 new_claims.append(c.model_copy(update={"status": "retracted"}))
+            elif (
+                collection and c.status == "active" and c.target_item_path
+                and c.target_item_path.rpartition(".")[0] == collection
+            ):
+                new_claims.append(_restate(c))
             else:
                 new_claims.append(c)
         if not found:
@@ -474,6 +506,20 @@ class EncryptedWikiLibrary:
             chunks.append(block)
             total += len(block) + 2
         return "\n\n".join(chunks)
+
+    def restated_messages(self) -> dict[str, str]:
+        """Map each owner message whose facts were restated to what those facts say now."""
+        active = [c for page in self.list_pages() for c in page.claims if c.status == "active"]
+        restated = {
+            source.ref_id for c in active for source in c.sources
+            if source.kind == "blob_object" and not source.excerpt and c.statement == describe_value(c.structured_value)
+        }
+        return {
+            self.blob_store.get_blob(ref).text: "\n".join(
+                c.statement for c in active if any(source.ref_id == ref for source in c.sources)
+            )
+            for ref in sorted(restated)
+        }
 
     def recall(self, query: str, *, include_historical: bool = False) -> list[dict[str, Any]]:
         """Rank active (or historical) claims + unified non-wiki blobs matching `query`."""

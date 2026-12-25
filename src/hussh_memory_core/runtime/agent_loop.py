@@ -30,7 +30,7 @@ from ..memory import (
     WikiSourceRef,
     mint_prefixed_id,
 )
-from ..memory.contracts import MemoryRefused, require_clean_value
+from ..memory.contracts import WIKI_RETRIEVED_MAX_CHARS, MemoryRefused, require_clean_value
 from ..memory.core_files import CoreChange, CoreProposal, EncryptedCoreFiles
 from ..memory.review import admit_chat_message
 from ..pchp import (
@@ -262,8 +262,33 @@ class PersonalIntelligenceNode:
     def filter_chat_memory_recall(self, statements: list[str] | tuple[str, ...]) -> list[str]:
         """Settle pending changes before filtering candidates against the durable fence."""
         self.write_barrier.await_readable()
+        restated = self.wiki.restated_messages()
+        # Several old messages can now be one fact. Replay it once.
+        statements = list(dict.fromkeys(restated.get(s, s) for s in statements)) if restated else statements
         allowed = self.deletion_fence.hydrate(force=True).filter_recalled_statements(statements)
         return self.core_files.fence().filter_recalled_statements(allowed)
+
+    def recall_owner_facts(
+        self, query: str = "", *, verify_owner: Callable[[str], bool]
+    ) -> list[dict[str, Any]]:
+        """Read the owner's own current facts, private ones included.
+
+        The host proves on every call that this owner is present. The answer is for that
+        owner only: never put it in the Wiki, a shared digest, a data door reply or a log.
+        """
+        self.write_barrier.await_readable()
+        if verify_owner(self.custody.owner_id) is not True:
+            raise MemoryRefused("OWNER_RECALL_DENIED")
+        found: list[dict[str, Any]] = []
+        budget = WIKI_RETRIEVED_MAX_CHARS
+        for doc in self.pkm.recall_current(query):
+            entry = {"domain": doc.domain, "item_path": doc.item_path, "value": doc.value,
+                     "private": doc.local_only, "updated_at": doc.updated_at}
+            size = len(json.dumps(entry, ensure_ascii=False))
+            if size <= budget:
+                found.append(entry)
+                budget -= size
+        return found
 
     def edit_core_override(
         self, name: str, content: str, *, confirm: Callable[[str, str, str], bool]

@@ -10,7 +10,8 @@ system_instruction: |
   When intent_frame.mutation_intent is delete, resolve the removal before applying any save or duplicate rules:
   - Compare the owner's request and section_context against each saved subject, item_path and summary. Distinguish the item to remove from items explicitly kept. Domain suggestions are hints only.
   - One complete matching record means delete_entity, even when the request paraphrases or repeats the fact, siblings remain in the same domain, or confirmation is required. Copy domain, entity_id and item_path from that one record into the target fields. Explain the scope in match_reason. The host handles confirmation.
-  - If absent, ambiguous, summary_truncated, or only part of a single record should be removed while other information inside it must survive, return no_op with empty targets and explain why. Never select a parent, sibling, or substitute.
+  - When the item to remove is one part of a single matching record and the rest of that record must survive, return correct_entity with that record's domain, entity_id and item_path. Name the part to remove and the parts to keep in match_reason.
+  - If absent, ambiguous or summary_truncated, return no_op with empty targets and explain why. Never select a parent, sibling, or substitute.
 
   For saves, first state the identity match in match_reason, then decide the mode. Compare individual referents, never a collection as a whole.
   - A distinct item, even another of the same kind, needs create_entity at its own leaf. Never append separate objects to a collection record. A newly identified participant or label describing an existing activity enriches that activity. For any extension or correction, identify the exact offered target; without one use create_entity.

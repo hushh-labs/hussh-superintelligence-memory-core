@@ -21,8 +21,9 @@ from ..memory import (
     mint_prefixed_id,
     strip_secret_spans,
 )
-from ..memory.contracts import require_clean_value, validate_domain, validate_item_path
+from ..memory.contracts import MAX_CLAIM_CHARS, require_clean_value, validate_domain, validate_item_path
 from ..memory.review import is_paged_memory
+from ..memory.wiki import describe_value
 from ..pchp.scope_registry import MEMORY_WRITER
 from .contracts import (
     CHAT_MEMORY_JSON_SCHEMA,
@@ -70,6 +71,21 @@ def _contains_collection(value: Any) -> bool:
     if isinstance(value, list):
         return len(value) > 1 or any(_contains_collection(child) for child in value)
     return False
+
+
+def _is_reduction(kept: Any, prior: Any) -> bool:
+    """True when `kept` is `prior` with parts left out: nothing added, moved or reworded."""
+    if isinstance(kept, dict) and isinstance(prior, dict):
+        return all(key in prior and _is_reduction(item, prior[key]) for key, item in kept.items())
+    if isinstance(kept, list) and isinstance(prior, list):
+        remaining = iter(prior)
+        return all(any(_is_reduction(item, other) for other in remaining) for item in kept)
+    return type(kept) is type(prior) and kept == prior
+
+
+def _holds_value(value: Any) -> bool:
+    children = value.values() if isinstance(value, dict) else value if isinstance(value, list) else None
+    return value not in (None, "") if children is None else any(_holds_value(child) for child in children)
 
 
 def _project_value(payload: dict[str, Any]) -> Any:
@@ -417,6 +433,7 @@ class OperatingMemoryAgentPipeline:
             nonlocal t_commit_total_ms
             proposal = outcomes[idx - 1]
             deleting = proposal.merge.merge_mode == "delete_entity"
+            trimming = not deleting and proposal.intent.mutation_intent == "delete"
             private = proposal.local_only_sensitive
             struct_out = proposal.structure
             pending = proposal.model_copy(update={"pending_confirmation": True})
@@ -444,10 +461,51 @@ class OperatingMemoryAgentPipeline:
                         domain, path, writer=MEMORY_WRITER, expected_generation=generation,
                     )
                     proposal = proposal.model_copy(update={"forgotten_items": forgotten, "forget_scope": "pkm_only"})
+                    # The request itself names the forgotten item, so it must not be replayed.
+                    node.deletion_fence.record_request(proposal.source_text, message)
                     if linked:
                         node.wiki.retract_claim(*linked)
                         proposal = proposal.model_copy(update={"forget_scope": "pkm_and_linked_claim"})
                     result = proposal.model_copy(update={"committed": forgotten > 0})
+                elif trimming:
+                    assert struct_out is not None
+                    kept = _project_value(struct_out.candidate_payload)
+                    current = node.pkm.get_document_optional(domain, path)
+                    assert current is not None
+                    # What survives still comes from the messages which first said it.
+                    past = [
+                        (page.page_id, c) for page in node.wiki.list_pages() for c in page.claims
+                        if (c.target_domain, c.target_item_path) == (domain, path) and c.status != "retracted"
+                    ]
+                    cited = [s for _, c in past for s in c.sources] or list(current.source_refs)
+                    sources = {s.ref_id: s.model_copy(update={"excerpt": ""}) for s in cited}
+                    node.deletion_fence.record_request(proposal.source_text, message)
+                    if private or not past:
+                        doc = node.pkm.put_document(
+                            domain=domain, item_path=path, value=kept,
+                            source_refs=tuple(sources.values()), writer=MEMORY_WRITER, local_only=private,
+                            expected_generation=generation, updated_at=observed_at,
+                        )
+                        state, refusal = doc.projection_state, None
+                    else:
+                        rev, claim, _ = node.wiki.upsert_claim(
+                            folder=domain, title=f"{domain.replace('_', ' ').title()} Memory",
+                            topic_key=f"{domain}.{path}", statement=describe_value(kept),
+                            sources=tuple(sources.values()), structured_value=kept, target_domain=domain,
+                            target_item_path=path, observed_at=observed_at,
+                        )
+                        receipt = node.pkm.project_wiki_claim(
+                            page_id=rev.page_id, page_revision=rev.revision, claim=claim,
+                            expected_generation=generation,
+                        )
+                        state, refusal = receipt.state, receipt.conflict_reason
+                        proposal = proposal.model_copy(update={"wiki_claim_id": claim.claim_id})
+                        for page_id, old in past:
+                            node.wiki.retract_claim(page_id, old.claim_id)
+                    result = proposal.model_copy(update={
+                        "committed": state != "conflicted", "refusal": refusal, "projection_state": state,
+                        "forgotten_items": int(state != "conflicted"), "forget_scope": "record_part",
+                    })
                 else:
                     assert struct_out is not None
                     src_ref = WikiSourceRef(
@@ -541,11 +599,18 @@ class OperatingMemoryAgentPipeline:
             )
             telemetries.append(merge_tel)
 
+            if merge_out.merge_mode == "delete_entity" and any(
+                (d.domain, d.item_path) == (merge_out.target_domain, merge_out.target_entity_path)
+                and _contains_collection(d.value) for d in existing_docs
+            ):
+                # The record holds several things and the owner named one. Take out that part only.
+                merge_out = merge_out.model_copy(update={"merge_mode": "correct_entity"})
             deleting = merge_out.merge_mode == "delete_entity"
             proposal = SegmentedCommitOutcome(source_text=seg.source_text, intent=intent_out, merge=merge_out)
             try:
+                trimming = merge_out.merge_mode == "correct_entity" and intent_out.mutation_intent == "delete"
                 if deleting or intent_out.mutation_intent == "delete" or intent_out.intent_class == "deletion":
-                    if not deleting:
+                    if not deleting and not trimming:
                         raise MemoryRefused("PKM_DELETE_TARGET_UNRESOLVED")
                     if not merge_out.target_domain or not merge_out.target_entity_path:
                         raise MemoryRefused("PKM_DELETE_TARGET_REQUIRED")
@@ -556,6 +621,8 @@ class OperatingMemoryAgentPipeline:
                     ):
                         raise MemoryRefused("PKM_DELETE_AUTHORITY_REQUIRED")
                     domain, path = merge_out.target_domain, merge_out.target_entity_path
+                if deleting:
+                    pass
                 elif merge_out.merge_mode == "no_op":
                     outcomes.append(proposal)
                     continue
@@ -596,7 +663,13 @@ class OperatingMemoryAgentPipeline:
                         raise MemoryRefused("PKM_INVALID_STRUCTURE") from exc
                     telemetries.append(struct_tel)
                     proposal = proposal.model_copy(update={"structure": struct_out})
-                    if struct_out.write_mode == "do_not_save":
+                    kept = _project_value(struct_out.candidate_payload or {})
+                    if trimming and (
+                        not _holds_value(kept) or kept == prior.value or not _is_reduction(kept, prior.value)
+                        or len(describe_value(prior.value)) > MAX_CLAIM_CHARS
+                    ):
+                        raise MemoryRefused("PKM_DELETE_TARGET_UNRESOLVED")
+                    if struct_out.write_mode == "do_not_save" and not trimming:
                         outcomes.append(proposal)
                         continue
                     require_clean_value(struct_out.model_dump(mode="json"))
@@ -631,7 +704,7 @@ class OperatingMemoryAgentPipeline:
                     "local_only_sensitive": private,
                 })
                 node.reserved_branches.require_write(domain, path, MEMORY_WRITER)
-                if (deleting or private) and existing and existing.writer_authority == "specialist":
+                if (deleting or trimming or private) and existing and existing.writer_authority == "specialist":
                     raise MemoryRefused("PKM_SPECIALIST_CONFLICT")
                 if deleting:
                     selected = next((
@@ -642,6 +715,8 @@ class OperatingMemoryAgentPipeline:
                     if existing is None or selected is None:
                         raise MemoryRefused("PKM_DOCUMENT_NOT_FOUND")
                 linked = None
+                if trimming and node.data_door.active_recipient_count_for_domain(domain):
+                    raise MemoryRefused("PKM_GRANT_PINNED")
                 if deleting:
                     if (
                         domain != merge_out.target_domain or selected["summary_truncated"]

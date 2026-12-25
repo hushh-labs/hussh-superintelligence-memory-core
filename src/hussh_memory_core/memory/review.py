@@ -201,6 +201,11 @@ def _hash_token(owner_id: str, token: str) -> str:
     return hashlib.sha256(f"{owner_id}:{token}".encode("utf-8")).hexdigest()[:16]
 
 
+def _whole_text(text: str) -> str:
+    """One token for a complete message. The spaces keep it apart from any single word."""
+    return f" {' '.join(_tokens(text))} "
+
+
 def _hash_tokens(owner_id: str, tokens: set[str] | list[str]) -> set[str]:
     return {_hash_token(owner_id, tok) for tok in tokens}
 
@@ -259,6 +264,7 @@ class MemoryDeletionFence:
         text_hashes = _hash_tokens(self.owner_id, _extract_all_tokens(text))
         if not text_hashes:
             return False
+        text_hashes.add(_hash_token(self.owner_id, _whole_text(text)))
         for entry in self.entries:
             # A shared label cannot substitute for its deleted value.
             if entry.value_hashes:
@@ -439,6 +445,19 @@ class EncryptedDeletionFenceStore:
         )
         return fence, ver
 
+    def record_request(self, *messages: str) -> MemoryDeletionFence:
+        """Keep a completed forget request out of replay. It names what was forgotten."""
+        current, expected = self._read_versioned()
+        added = tuple(
+            DeletionFenceEntry(
+                epoch=current.epoch + 1, token_hashes=(),
+                value_hashes=(_hash_token(self.custody.owner_id, _whole_text(message)),),
+            )
+            for message in dict.fromkeys(messages)
+        )
+        entries = (*current.entries, *added)[-MAX_DELETION_FENCE_ENTRIES:]
+        return self._persist(MemoryDeletionFence(current.owner_id, current.epoch + 1, entries), expected)
+
     def record_transition(
         self,
         *,
@@ -453,6 +472,9 @@ class EncryptedDeletionFenceStore:
             previous_markdown=previous_markdown,
             next_markdown=next_markdown,
         )
+        return self._persist(updated, expected)
+
+    def _persist(self, updated: MemoryDeletionFence, expected: ObjectVersion) -> MemoryDeletionFence:
         sealed = self.custody.seal(
             namespace="memory",
             item_id=self.FENCE_ITEM_ID,

@@ -66,7 +66,6 @@ def test_reviewed_selection_preserves_sibling_and_same_id_in_other_scope():
 @pytest.mark.parametrize(("merge", "value", "reason"), [
     ({"merge_mode": "no_op", "match_reason": "partial record"}, "Amber lamp and stand", "PKM_DELETE_TARGET_UNRESOLVED"),
     ({"merge_mode": "create_entity"}, "Amber lamp", "PKM_DELETE_TARGET_UNRESOLVED"),
-    (TARGET, {"parts": [{"shade": "amber"}, {"stand": "oak"}]}, "PKM_DELETE_TARGET_UNRESOLVED"),
     (TARGET, "Amber lamp" + " x" * 110, "PKM_DELETE_TARGET_UNRESOLVED"),
     (TARGET | {"target_entity_id": "clock"}, "Amber lamp", "PKM_DOCUMENT_NOT_FOUND"),
 ])

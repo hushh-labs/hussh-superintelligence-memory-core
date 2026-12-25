@@ -46,6 +46,10 @@ The trusted host calls `edit_core_override` only after selecting `identity.md`, 
 
 An approved restricted or confidential fact goes directly to private PKM if the branch permits that writer. An ordinary Wiki commit and its projection have separate results. A specialist conflict returns a Wiki claim identifier with `projection_state="conflicted"` and `committed=False`. The host must inspect the receipt. The Python result includes stage objects and owner text. Avoid logging it. The benchmark exposes aggregate counts and telemetry by default. Use `--verbose` only for disposable synthetic examples.
 
+`recall_owner_facts(query, verify_owner=...)` returns the owner's current facts, including approved private ones. The host callback must return exactly `True` on every call, otherwise the call refuses with `OWNER_RECALL_DENIED`. Verify the live owner session there. Private values stay out of the Wiki, the digest and every outward answer, so keep the result out of logs, shared context and anything sent to another person.
+
+Forgetting one item of a grouped record returns `forget_scope="record_part"` and always needs the owner's review. The model proposes what stays. The host accepts only a pure removal, where nothing is added, reworded or moved, and refuses it for a branch with active recipients or a specialist owner. The other items keep their values. Forgetting every item of a grouped record in one request is refused.
+
 ## 2. Continuous Wiki Maintenance, RYOW Barrier, Deletion Fences, and Transactional Review
 
 Alongside the 6 model-backed agents, `src/hussh_memory_core/memory/maintenance.py` and `src/hussh_memory_core/memory/review.py` enforce deterministic encrypted memory hygiene and consistency:
