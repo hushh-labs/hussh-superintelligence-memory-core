@@ -24,6 +24,15 @@ _KEY_INFO = b"hussh/puppy-envelope/aes256gcm/v1"
 _AAD_KEYS = frozenset({"v", "hushhId", "deviceId", "sessionId", "epoch", "seq", "dir", "innerType"})
 _MAX_INNER_BYTES = 1_048_576
 
+# After relay.ready, the Research broker and Hermes use these sealed messages.
+_POD_HERMES_TYPES = {
+    DIR_PHONE_TO_COMPUTER: frozenset({"inference.request", "inference.cancel"}),
+    DIR_COMPUTER_TO_PHONE: frozenset({
+        "inference.delta", "inference.result", "inference.done", "inference.error",
+        "relay.heartbeat", "relay.status", "model.catalog",
+    }),
+}
+
 # Canonical WebSocket close codes aligned with the Private Pod Puppy Relay door (`pod_puppy_relay.py`).
 WS_CLOSE_NORMAL = 1000
 WS_CLOSE_GOING_AWAY = 1001
@@ -112,11 +121,14 @@ class PuppyRelayEndpoint:
     session_id: str
     epoch: int
     frame_key: bytes = field(repr=False)
+    profile: Literal["local", "pod-hermes"] = field(default="local", kw_only=True)
     _tx_seq: int = field(default=0, init=False)
     _rx_seq: int = field(default=0, init=False)
     _last_device_frame: float = field(default_factory=lambda: time.monotonic(), init=False)
 
     def __post_init__(self) -> None:
+        if self.profile not in ("local", "pod-hermes"):
+            raise PuppyRelayError("RELAY_PROFILE_INVALID")
         if len(self.frame_key) != 32:
             raise PuppyRelayError("RELAY_KEY_LENGTH_INVALID")
         if self.role not in (_REQUESTER_ROLES | _DEVICE_ROLES):
@@ -165,21 +177,18 @@ class PuppyRelayEndpoint:
             "deviceId": self.device_id, "epoch": self.epoch, "dir": direction, "seq": seq, "innerType": kind,
         })
 
-    def seal_frame(self, inner_type: str, payload: dict[str, Any]) -> dict[str, Any]:
-        # Hard device-role invariant (`pod_puppy_relay.py`):
-        # A trusted computer/device NEVER initiates `inference.request`; it only answers.
-        if not self._is_requester_role and (
-            inner_type == "inference.request" or str(payload.get("type") or "") == "inference.request"
-        ):
-            raise PuppyRelayError(
-                "RELAY_DIRECTION_VIOLATION",
-                RELAY_DEVICE_INFERENCE_REFUSAL_REASON,
-                ws_close_code=WS_CLOSE_POLICY_VIOLATION,
-            )
-        self.check_device_silence()
-        if payload.get("type", inner_type) != inner_type:
+    def _check_type(self, direction: str, kind: str, body: dict[str, Any]) -> None:
+        if direction == DIR_COMPUTER_TO_PHONE and "inference.request" in (kind, body.get("type")):
+            raise PuppyRelayError("RELAY_DIRECTION_VIOLATION", RELAY_DEVICE_INFERENCE_REFUSAL_REASON)
+        if not isinstance(kind, str) or not kind or body.get("type") != kind:
             raise PuppyRelayError("RELAY_TYPE_MISMATCH")
+        if self.profile == "pod-hermes" and kind not in _POD_HERMES_TYPES[direction]:
+            raise PuppyRelayError("RELAY_FRAME_TYPE_REFUSED")
+
+    def seal_frame(self, inner_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+        self.check_device_silence()
         body = payload if "type" in payload else {"type": inner_type, **payload}
+        self._check_type(self._outbound_dir, inner_type, body)
         raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
         if len(raw) > _MAX_INNER_BYTES:
             raise PuppyRelayError("RELAY_FRAME_TOO_LARGE")
@@ -226,10 +235,8 @@ class PuppyRelayEndpoint:
             raise PuppyRelayError("RELAY_MALFORMED_FRAME") from exc
         if not isinstance(decoded, dict):
             raise PuppyRelayError("RELAY_MALFORMED_FRAME")
-        if self._is_requester_role and "inference.request" in (inner_type, decoded.get("type")):
-            raise PuppyRelayError("RELAY_DIRECTION_VIOLATION", RELAY_DEVICE_INFERENCE_REFUSAL_REASON)
-        if decoded.pop("type", None) != inner_type:
-            raise PuppyRelayError("RELAY_TYPE_MISMATCH")
+        self._check_type(self._inbound_dir, inner_type, decoded)
+        del decoded["type"]
         self._rx_seq = seq
         self._last_device_frame = time.monotonic()
         return inner_type, decoded
