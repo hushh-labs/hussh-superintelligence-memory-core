@@ -26,6 +26,7 @@ from ..memory.review import is_paged_memory
 from ..pchp.scope_registry import MEMORY_WRITER
 from .contracts import (
     CHAT_MEMORY_JSON_SCHEMA,
+    CHAT_MEMORY_PAGED_JSON_SCHEMA,
     CHAT_STM_JSON_SCHEMA,
     INTENT_JSON_SCHEMA,
     MERGE_JSON_SCHEMA,
@@ -295,17 +296,19 @@ class OperatingMemoryAgentPipeline:
                     schema_valid=True,
                 ),
             )
+        paged = is_paged_memory(current_markdown)
+        rules = manifest.paged_instruction if paged else manifest.plain_instruction
         req = {
-            "format": "v2" if is_paged_memory(current_markdown) else "plain",
+            "format": "v2" if paged else "plain",
             "current_markdown": current_markdown,
             "new_messages": new_messages,
             "target_tokens": target_tokens,
         }
         turn = self.model.generate_json(
-            system_prompt=manifest.composed_system_prompt,
+            system_prompt=f"{manifest.composed_system_prompt}\n\n{rules}",
             user_prompt=_request_json(req),
             schema_name="chat_memory_manager",
-            json_schema=CHAT_MEMORY_JSON_SCHEMA,
+            json_schema=CHAT_MEMORY_PAGED_JSON_SCHEMA if paged else CHAT_MEMORY_JSON_SCHEMA,
         )
         parsed = ChatMemoryProposal.model_validate_json(turn.content)
         # Hard secret-sanitization gate before accepting any proposed memory.md replacement

@@ -100,6 +100,35 @@ def test_manager_receives_screened_evidence_only():
     assert not n.store.list_keys()
 
 
+def test_paged_request_places_every_item_before_writing_and_formats_do_not_mix():
+    schemas, prompts = [], []
+
+    class Recorder(DeterministicCiDoubleModel):
+        def generate_json(self, **kw):
+            schemas.append(kw["json_schema"])
+            prompts.append(kw["system_prompt"])
+            return super().generate_json(**kw)
+
+    n = owner()
+    paged = n.core_files.snapshot().markdown
+    n.memory_agents.model = Recorder(scripted_by_schema={"chat_memory_manager": {
+        "placements": [{"item": "a private sentence", "page": "none"}], "markdown": paged}})
+    proposal, _ = n.memory_agents.consolidate_chat_memory(
+        current_markdown=paged, new_messages=[{"role": "user", "content": "Hello."}])
+    assert list(schemas[0]["properties"]) == ["placements", "markdown"]
+    assert schemas[0]["required"] == ["placements", "markdown"]
+    pages = schemas[0]["properties"]["placements"]["items"]["properties"]["page"]["enum"]
+    assert pages == ["memory", "identity", "soul", "style", "none"]
+    # The working list never leaves the model call.
+    assert "private sentence" not in proposal.model_dump_json()
+    n.memory_agents.consolidate_chat_memory(
+        current_markdown="- Likes tea.", new_messages=[{"role": "user", "content": "Hello."}])
+    assert list(schemas[1]["properties"]) == ["markdown"]
+    # Each request carries the rules for its own format only.
+    assert ["PAGE: soul" in prompt for prompt in prompts] == [True, False]
+    assert ["have no destination" in prompt for prompt in prompts] == [False, True]
+
+
 def test_protocol_credentials_are_removed_without_reinterpreting_ordinary_words():
     from hussh_memory_core.memory.contracts import strip_secret_spans
     line = "My file says aUtHoRiZaTiOn: Bearer " + "X8.Y2~N+/=" + " and the rest is safe"

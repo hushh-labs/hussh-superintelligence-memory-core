@@ -42,6 +42,9 @@ class AgentManifest:
     prompt_reference: str
     system_instruction: str
     composed_system_prompt: str
+    # Rules for one document format. The host adds the one in use, so formats cannot mix.
+    plain_instruction: str = ""
+    paged_instruction: str = ""
 
 
 def load_memory_kernel() -> str:
@@ -109,6 +112,8 @@ def load_agent_manifest(agent_id: str) -> AgentManifest:
         prompt_reference=prompt_ref,
         system_instruction=sys_inst,
         composed_system_prompt=composed,
+        plain_instruction=parsed.get("plain_instruction", "").strip(),
+        paged_instruction=parsed.get("paged_instruction", "").strip(),
     )
 
 
@@ -454,6 +459,27 @@ CHAT_MEMORY_JSON_SCHEMA: dict[str, Any] = {
         "markdown": {"type": "string"},
     },
     "required": ["markdown"],
+    "additionalProperties": False,
+}
+# The paged document places every item before any page is written.
+CHAT_MEMORY_PAGED_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "placements": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string"},
+                    "page": {"type": "string", "enum": ["memory", "identity", "soul", "style", "none"]},
+                },
+                "required": ["item", "page"],
+                "additionalProperties": False,
+            },
+        },
+        "markdown": {"type": "string"},
+    },
+    "required": ["placements", "markdown"],
     "additionalProperties": False,
 }
 
