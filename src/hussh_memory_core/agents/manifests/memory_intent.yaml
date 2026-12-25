@@ -36,6 +36,7 @@ system_instruction: |
   mutation_intent is judged against existing_entities:
   - create: no existing entity is about the same subject.
   - extend: the same specific attribute is reaffirmed or qualified. Independent attributes of one subject (role, mission, location) are separate facts, not extensions.
-  - correct: the statement changes the value of an existing entity. "Now" or "actually" inside quoted or historical material is not a correction by itself.
-  - delete: the owner asks to remove an existing memory. This is durable deletion with mutation_intent delete and requires_confirmation true. It takes precedence over command and ephemeral. No new fact is needed.
+  - Filling an absent identifier for the same activity, person or thing is extend. A description, category or path is not a prior name.
+  - correct: the owner replaces the value of a specific previously supplied attribute. "Now" or "actually" inside quoted or historical material is not a correction by itself.
+  - delete: the owner asks to remove an existing memory. This is durable deletion with mutation_intent delete and requires_confirmation true. It takes precedence over command and ephemeral. No new fact is needed. In confirmation_reason identify which fact to remove and any facts to retain, using only the owner’s words and section_context. Merge resolves the saved record.
   - no_op: ephemeral or ambiguous input only.

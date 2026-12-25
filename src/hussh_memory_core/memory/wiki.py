@@ -488,6 +488,10 @@ class EncryptedWikiLibrary:
                 if not include_historical and claim.status != "active":
                     continue
                 haystack = _tokenize(f"{page.title} {page.folder} {claim.topic_key} {claim.statement}")
+                # The latest source sentence may mention only the change. Search the
+                # same projection we return, subject to the claim visibility checks above.
+                if claim.structured_value is not None:
+                    haystack.update(_tokenize(json.dumps(claim.structured_value, ensure_ascii=False)))
                 overlap = len(q_tokens & haystack) if q_tokens else 1
                 if overlap == 0 and q_tokens:
                     continue

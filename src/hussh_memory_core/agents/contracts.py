@@ -298,6 +298,7 @@ class MergeOutput(BaseModel):
 MERGE_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "match_reason": {"type": "string"},
         "merge_mode": {
             "type": "string",
             "enum": ["create_entity", "extend_entity", "correct_entity", "delete_entity", "no_op"],
@@ -306,17 +307,16 @@ MERGE_JSON_SCHEMA: dict[str, Any] = {
         "target_entity_id": {"type": "string"},
         "target_entity_path": {"type": "string"},
         "match_confidence": {"type": "number"},
-        "match_reason": {"type": "string"},
         "source_agent": {"type": "string"},
         "contract_version": {"type": "integer"},
     },
     "required": [
+        "match_reason",
         "merge_mode",
         "target_domain",
         "target_entity_id",
         "target_entity_path",
         "match_confidence",
-        "match_reason",
         "source_agent",
         "contract_version",
     ],
@@ -543,6 +543,7 @@ class MemoryPipelinePort(Protocol):
         *,
         message: str,
         intent_frame: IntentOutput,
+        section_context: list[str] | tuple[str, ...] = (),
         current_domains: list[str] | tuple[str, ...] = (),
         existing_entities: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
     ) -> tuple[MergeOutput, AgentStageTelemetry]: ...

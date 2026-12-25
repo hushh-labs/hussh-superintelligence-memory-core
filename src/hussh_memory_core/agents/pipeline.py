@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from ..memory import (
     CHAT_MESSAGE_MAX_CHARS,
     NON_EXTERNALIZABLE_DOMAINS,
+    WIKI_RETRIEVED_MAX_CHARS,
     MemoryRefused,
     WikiSourceRef,
     admit_chat_message,
@@ -59,6 +60,15 @@ DEFAULT_DOMAIN_CHOICES: tuple[str, ...] = (
     "relationships",
     "financial",
 )
+
+
+def _contains_collection(value: Any) -> bool:
+    """A whole-leaf tombstone cannot express a selection inside a multi-value array."""
+    if isinstance(value, dict):
+        return any(_contains_collection(child) for child in value.values())
+    if isinstance(value, list):
+        return len(value) > 1 or any(_contains_collection(child) for child in value)
+    return False
 
 
 def _project_value(payload: dict[str, Any]) -> Any:
@@ -179,6 +189,7 @@ class OperatingMemoryAgentPipeline:
         *,
         message: str,
         intent_frame: IntentOutput,
+        section_context: list[str] | tuple[str, ...] = (),
         current_domains: list[str] | tuple[str, ...] = (),
         existing_entities: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
     ) -> tuple[MergeOutput, AgentStageTelemetry]:
@@ -189,11 +200,22 @@ class OperatingMemoryAgentPipeline:
             "current_domains": list(current_domains),
             "existing_entities": list(existing_entities),
         }
+        schema = MERGE_JSON_SCHEMA
+        if intent_frame.mutation_intent == "delete":
+            req["section_context"] = list(section_context)
+            # Narrow decoding without changing the shared contract for saves.
+            schema = {
+                **schema,
+                "properties": {
+                    **schema["properties"],
+                    "merge_mode": {"type": "string", "enum": ["delete_entity", "no_op"]},
+                },
+            }
         turn = self.model.generate_json(
             system_prompt=manifest.composed_system_prompt,
             user_prompt=_request_json(req),
             schema_name="memory_merge",
-            json_schema=MERGE_JSON_SCHEMA,
+            json_schema=schema,
         )
         parsed = MergeOutput.model_validate_json(turn.content)
         return (
@@ -468,7 +490,8 @@ class OperatingMemoryAgentPipeline:
                     "entity_id": d.item_path.split(".")[-1],
                     "entity_scope": d.item_path.rsplit(".", 1)[0] if "." in d.item_path else d.item_path,
                     "item_path": d.item_path,
-                    "summary": str(d.value)[:200],
+                    "summary": (summary := str(d.value))[:200],
+                    "summary_truncated": len(summary) > 200,
                 }
                 for d in existing_docs
                 if d.projection_state != "stale" and node.reserved_branches.rule_for(d.domain, d.item_path) is None
@@ -489,7 +512,17 @@ class OperatingMemoryAgentPipeline:
                         intent=intent_out,
                         merge=MergeOutput(
                             merge_mode="no_op",
-                            match_reason=f"Skipped non-durable save_class={intent_out.save_class}",
+                            match_reason=(
+                                f"Skipped save_class={intent_out.save_class}, "
+                                f"mutation_intent={intent_out.mutation_intent}"
+                            ),
+                        ),
+                        # A contradictory deletion frame is an unresolved request.
+                        # Never promote non-durable input to destructive authority.
+                        refusal=(
+                            "PKM_DELETE_TARGET_UNRESOLVED"
+                            if intent_out.intent_class == "deletion" or intent_out.mutation_intent == "delete"
+                            else None
                         ),
                         committed=False,
                     )
@@ -499,37 +532,62 @@ class OperatingMemoryAgentPipeline:
             merge_out, merge_tel = self.decide_merge(
                 message=seg.source_text,
                 intent_frame=intent_out,
+                section_context=seg.context_quotes,
                 current_domains=current_domains,
                 existing_entities=existing_entities,
             )
             telemetries.append(merge_tel)
 
-            if merge_out.merge_mode == "no_op":
-                outcomes.append(
-                    SegmentedCommitOutcome(
-                        source_text=seg.source_text,
-                        intent=intent_out,
-                        merge=merge_out,
-                        committed=False,
-                    )
-                )
-                continue
-
             deleting = merge_out.merge_mode == "delete_entity"
             proposal = SegmentedCommitOutcome(source_text=seg.source_text, intent=intent_out, merge=merge_out)
             try:
-                if deleting:
+                if deleting or intent_out.mutation_intent == "delete" or intent_out.intent_class == "deletion":
+                    if not deleting:
+                        raise MemoryRefused("PKM_DELETE_TARGET_UNRESOLVED")
                     if not merge_out.target_domain or not merge_out.target_entity_path:
                         raise MemoryRefused("PKM_DELETE_TARGET_REQUIRED")
-                    if upload or origin != "files" or intent_out.mutation_intent != "delete":
+                    if (
+                        upload or origin != "files" or intent_out.mutation_intent != "delete"
+                        or intent_out.intent_class != "deletion" or not seg.source_text.strip()
+                        or seg.source_text not in message or any(q not in message for q in seg.context_quotes)
+                    ):
                         raise MemoryRefused("PKM_DELETE_AUTHORITY_REQUIRED")
                     domain, path = merge_out.target_domain, merge_out.target_entity_path
+                elif merge_out.merge_mode == "no_op":
+                    outcomes.append(proposal)
+                    continue
                 else:
+                    structure_entities = existing_entities
+                    updating = merge_out.merge_mode in ("extend_entity", "correct_entity")
+                    if updating:
+                        # Structure replaces the entire value. Give it only the matched
+                        # snapshot, never a truncated summary or a sibling's attributes.
+                        domain, path = merge_out.target_domain, merge_out.target_entity_path
+                        target = next((
+                            e for e in existing_entities
+                            if e["domain"] == domain and e["item_path"] == path
+                            and (not merge_out.target_entity_id or e["entity_id"] == merge_out.target_entity_id)
+                        ), None)
+                        if target is None:
+                            raise MemoryRefused("PKM_DOCUMENT_NOT_FOUND")
+                        if merge_out.merge_mode == "extend_entity" and (domain, path) in corrections:
+                            earlier, version = corrections.pop((domain, path))
+                            commit(earlier, domain, path, version)
+                        prior, prior_generation = node.pkm.get_document_with_generation(domain, path)
+                        if prior is None or prior.projection_state == "stale":
+                            raise MemoryRefused("PKM_DOCUMENT_NOT_FOUND")
+                        if len(json.dumps(prior.value)) > WIKI_RETRIEVED_MAX_CHARS:
+                            raise MemoryRefused("PKM_PRIOR_VALUE_OVER_LIMIT")
+                        structure_entities = [{
+                            "domain": domain, "item_path": path, "entity_id": target["entity_id"],
+                            "entity_scope": target["entity_scope"], "prior_value": prior.value,
+                            "local_only": prior.local_only,
+                        }]
                     try:
                         struct_out, struct_tel = self.structure_pkm(
                             message=seg.source_text, intent_frame=intent_out, merge_decision=merge_out,
                             section_context=seg.context_quotes, current_domains=current_domains,
-                            existing_entities=existing_entities, reserved_branches=reserved_branches,
+                            existing_entities=structure_entities, reserved_branches=reserved_branches,
                         )
                     except ValidationError as exc:
                         raise MemoryRefused("PKM_INVALID_STRUCTURE") from exc
@@ -541,9 +599,9 @@ class OperatingMemoryAgentPipeline:
                     require_clean_value(struct_out.model_dump(mode="json"))
                     domain = struct_out.structure_decision.target_domain
                     path = struct_out.primary_json_path
-                    if intent_out.mutation_intent == "delete":
-                        raise MemoryRefused("PKM_TARGET_MISMATCH")
-                    if merge_out.merge_mode in ("extend_entity", "correct_entity"):
+                    if updating:
+                        if not struct_out.candidate_payload:
+                            raise MemoryRefused("PKM_EMPTY_REPLACEMENT")
                         if domain != merge_out.target_domain or path != merge_out.target_entity_path:
                             raise MemoryRefused("PKM_TARGET_MISMATCH")
                 domain = validate_domain(domain, allow_internal=True)
@@ -555,6 +613,8 @@ class OperatingMemoryAgentPipeline:
                     earlier, version = corrections.pop(key)
                     commit(earlier, domain, path, version)
                 existing, generation = node.pkm.get_document_with_generation(domain, path)
+                if not deleting and updating and generation != prior_generation:
+                    raise MemoryRefused("PKM_CAS_CONFLICT")
                 private = bool(existing and existing.local_only) or (
                     proposal.structure is not None and _has_sensitive_label(proposal.structure, path)
                 )
@@ -570,15 +630,24 @@ class OperatingMemoryAgentPipeline:
                 node.reserved_branches.require_write(domain, path, MEMORY_WRITER)
                 if (deleting or private) and existing and existing.writer_authority == "specialist":
                     raise MemoryRefused("PKM_SPECIALIST_CONFLICT")
-                if merge_out.merge_mode in ("extend_entity", "correct_entity", "delete_entity"):
-                    if existing is None or not any(
+                if deleting:
+                    selected = next((
+                        e for e in existing_entities if
                         e["domain"] == domain and e["item_path"] == path
                         and (not merge_out.target_entity_id or e["entity_id"] == merge_out.target_entity_id)
-                        for e in existing_entities
-                    ):
+                    ), None)
+                    if existing is None or selected is None:
                         raise MemoryRefused("PKM_DOCUMENT_NOT_FOUND")
                 linked = None
                 if deleting:
+                    if (
+                        domain != merge_out.target_domain or selected["summary_truncated"]
+                        or _contains_collection(existing.value)
+                    ):
+                        raise MemoryRefused("PKM_DELETE_TARGET_UNRESOLVED")
+                    # A path may now refer to a replacement the model never saw.
+                    if existing not in existing_docs:
+                        raise MemoryRefused("PKM_CAS_CONFLICT")
                     if node.data_door.active_recipient_count_for_domain(domain):
                         raise MemoryRefused("PKM_GRANT_PINNED")
                     if existing.writer_authority == "wiki_projection" and existing.source_refs:
