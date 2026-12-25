@@ -317,15 +317,16 @@ def test_reserved_pkm_branches_sync_and_writer_enforcement() -> None:
 
     # PCHP scope registry refuses binding any scope to non-externalizable or shareable=never reserved branch
     scope_reg = PchpScopeRegistry()
-    with pytest.raises(ValueError, match="non-externalizable"):
-        scope_reg.register(
-            ScopeBinding(
-                scope="living.mirror.item",
-                tier=2,
-                domain="one_living_sources",
-                item_path="calendar.next",
+    for internal_domain in ("one_living_sources", "kyc_connector", "kyc_workflow"):
+        with pytest.raises(ValueError, match="non-externalizable"):
+            scope_reg.register(
+                ScopeBinding(
+                    scope=f"test.{internal_domain}.item",
+                    tier=2,
+                    domain=internal_domain,
+                    item_path="calendar.next",
+                )
             )
-        )
 
 
 def test_relay_counters_span_incarnations_in_both_directions() -> None:

@@ -1,0 +1,25 @@
+version: 2
+# Governed alert-only dependency registration aligned with hushh-labs/hushh-research.
+# Automated bulk version-bump PRs are disabled (open-pull-requests-limit: 0) so unsigned
+# bot PRs do not stall on DCO sign-off and conformance gates. Maintainers triage live
+# advisories through signed, verified pull requests.
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    target-branch: "main"
+    schedule:
+      interval: "weekly"
+      day: "wednesday"
+      time: "15:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "main"
+    schedule:
+      interval: "weekly"
+      day: "thursday"
+      time: "15:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 0

@@ -26,6 +26,8 @@ NON_EXTERNALIZABLE_DOMAINS: frozenset[str] = frozenset(
         "financial",
         "identity",
         "consent",
+        "kyc_connector",
+        "kyc_workflow",
         "runtime_secrets",
         "wallet",
     }

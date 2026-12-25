@@ -1,0 +1,18 @@
+# Canonical code owners for hussh Superintelligence Memory Core
+# All pull requests into main require owner review on governance and frozen trust seams.
+
+* @kushaltrivedi5 @ankitkumarsingh1702
+
+# Repository governance, CI, and coding-agent contracts
+/.github/ @kushaltrivedi5 @ankitkumarsingh1702
+/AGENTS.md @kushaltrivedi5 @ankitkumarsingh1702
+/.agents/ @kushaltrivedi5 @ankitkumarsingh1702
+/scripts/verify_doc_brand.py @kushaltrivedi5 @ankitkumarsingh1702
+/pyproject.toml @kushaltrivedi5 @ankitkumarsingh1702
+/LICENSE @kushaltrivedi5 @ankitkumarsingh1702
+
+# Frozen security, custody, PCHP consent, and evaluation seams
+/src/hussh_memory_core/custody.py @kushaltrivedi5 @ankitkumarsingh1702
+/src/hussh_memory_core/memory/ @kushaltrivedi5 @ankitkumarsingh1702
+/src/hussh_memory_core/pchp/ @kushaltrivedi5 @ankitkumarsingh1702
+/src/hussh_memory_core/harness/ @kushaltrivedi5 @ankitkumarsingh1702

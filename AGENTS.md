@@ -22,10 +22,11 @@ Never introduce generic chatbot or assistant framing, web UI scaffolding, HTTP s
    - `Files` uploads, outer `connector:*` streams, and compiled Personal Wiki `.md` pages share one unified `EncryptedBlobStore`.
 2. **Channel-Agnostic PCHP Information Door (`src/hussh_memory_core/pchp/`):**
    - Never hardcode channel-specific workflows into core modules. Inbound streams enter uniformly as `files` or `connector:*` blobs; outbound counterparty disclosures pass exclusively through `PchpDataDoor` (`CRT`, `HFG:` capability handle, `SealedEnvelope`, and `HashChainedTransparencyLog`).
-   - Unknown scopes fail closed to Tier 4; ungranted scopes, foreign requesters, and revoked handles fail closed immediately; `NON_EXTERNALIZABLE_DOMAINS` and sensitive `restricted` / `confidential` leaves stay strictly local-only.
-3. **Loopback-Only Inference and Sealed Puppy Relay (`src/hussh_memory_core/runtime/`, `pchp/puppy_relay.py`):**
+   - Unknown scopes fail closed to Tier 4; ungranted scopes, foreign requesters, and revoked handles fail closed immediately; `NON_EXTERNALIZABLE_DOMAINS` (including `kyc_connector` and `kyc_workflow`) and sensitive `restricted` / `confidential` leaves stay strictly local-only.
+3. **Loopback-Only Inference, 4 Core Files Harmony, and Sealed Puppy Relay (`src/hussh_memory_core/runtime/`, `pchp/puppy_relay.py`):**
    - `assert_loopback_endpoint` enforces parsed loopback hostnames (`127.0.0.1`, `localhost`, `::1`). Zero cloud vendor calls are permitted.
-   - Track B uses `PuppyRelayEndpoint` (`X25519 + HKDF-SHA256 + AES-256-GCM`) with monotonic anti-replay counters and refuses `inference.request` frames originating from the computer role.
+   - Align host Core Files boundaries with `hussh One` (`26.12.10`): `soul.md`, `identity.md`, and `style.md` are confirmation-gated editable overrides (capped at `32,000` characters, secret-screened, loaded in the fresh Tier 3 tail with immediate invalidation on edit), while `memory.md` is curated through `agent_chat_memory_manager` behind the durable hash-only deletion fence.
+   - Track B uses `PuppyRelayEndpoint` (`X25519 + HKDF-SHA256 + AES-256-GCM`) with monotonic anti-replay counters and refuses `inference.request` frames originating from the computer role (`1008`). Note that the standalone library binds the owner field as `ownerId` in canonical AAD, whereas `hussh One` Private Pods (`puppy_envelope.py`) bind that field as `hushhId` and enforce a `180s` device silence deadline plus strict tri-state capability validation.
 4. **Semantic Boundary and Honest Evaluation (`src/hussh_memory_core/harness/`):**
    - Never replace model semantic reasoning with regex, keyword heuristics, or hardcoded answers.
    - Report per-agent `t_model_ms` and `t_commit_ms` separately; never sum them.
@@ -52,7 +53,7 @@ Delegate independent verification evidence to the five repo-scoped read-only lan
 
 1. **Brand and `information` vocabulary (`scripts/verify_doc_brand.py`):** Spell `hussh` lowercase in prose, capitalize `One`, use canonical `hussh.si` links, use `information` instead of `data` in human prose (preserving immutable identifiers such as `PchpDataDoor`, `data_door.py`, `datasets/`, `metadata`, `database`), keep zero `shields.io` badges on root `README.md`, keep zero em/en dashes, and ship verified 2x Retina dark/light PNGs in `docs/assets/brand/` (zero hand-coded SVGs).
 2. **Verify against the running artifact:** Before claiming runtime, prompt, or schema changes work, run conformance and `agents-bench` live against a resident open-weight model in **LM Studio** (`127.0.0.1:1234`), reproduce all CI gates locally, and watch active GitHub Actions runs to green.
-3. **License, holdout, and `#9997` hygiene:** Every `.py` starts with `# SPDX-License-Identifier: Apache-2.0`. Keep `.local_store/`, `.eval_runs/`, `.organizer_holdout/`, `*.report.json`, and `*.seal.json` out of Git. Synchronize `hushh-labs/hushh-research#9997` in place when major baselines land.
+3. **License, DCO, PR governance, holdout, and `#9997` hygiene:** Every `.py` starts with `# SPDX-License-Identifier: Apache-2.0`. Sign every commit with DCO (`git commit -s`), land every contribution through a pull request targeting `main` (never push directly to `main`), and preserve `.github/CODEOWNERS` review coverage on governance and frozen trust seams. Keep `.local_store/`, `.eval_runs/`, `.organizer_holdout/`, `*.report.json`, and `*.seal.json` out of Git. Synchronize `hushh-labs/hushh-research#9997` in place when major baselines land.
 
 ## 5. Required Local Gate
 
