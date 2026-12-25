@@ -70,6 +70,18 @@ def _parse(markdown: str) -> dict[str, str]:
     return pages
 
 
+def keep_unplaced_pages(current: str, draft: str, placed: set[str]) -> str:
+    """Return the draft with every page that nothing was placed on put back as it was."""
+    if not placed:
+        return current
+    before, after = _parse(current), _parse(draft)
+    return "".join(
+        _heading(name) + (body + "\n" if body else "")
+        for name in _REASONS
+        for body in [(after if name[:-3] in placed else before)[name]]
+    )
+
+
 @dataclass(frozen=True)
 class CoreChange:
     name: str

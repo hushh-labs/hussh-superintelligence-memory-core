@@ -112,11 +112,12 @@ def test_paged_request_places_every_item_before_writing_and_formats_do_not_mix()
     n = owner()
     paged = n.core_files.snapshot().markdown
     n.memory_agents.model = Recorder(scripted_by_schema={"chat_memory_manager": {
-        "placements": [{"item": "a private sentence", "page": "none"}], "markdown": paged}})
+        "placements": [
+            {"item": "a private sentence", "basis": "passing", "page": "none"}], "markdown": paged}})
     proposal, _ = n.memory_agents.consolidate_chat_memory(
         current_markdown=paged, new_messages=[{"role": "user", "content": "Hello."}])
-    assert list(schemas[0]["properties"]) == ["placements", "markdown"]
-    assert schemas[0]["required"] == ["placements", "markdown"]
+    assert list(schemas[0]["properties"]) == ["reading", "placements", "markdown"]
+    assert schemas[0]["required"] == ["reading", "placements", "markdown"]
     pages = schemas[0]["properties"]["placements"]["items"]["properties"]["page"]["enum"]
     assert pages == ["memory", "identity", "soul", "style", "none"]
     # The working list never leaves the model call.
@@ -127,6 +128,33 @@ def test_paged_request_places_every_item_before_writing_and_formats_do_not_mix()
     # Each request carries the rules for its own format only.
     assert ["PAGE: soul" in prompt for prompt in prompts] == [True, False]
     assert ["have no destination" in prompt for prompt in prompts] == [False, True]
+
+
+def _placed(n, body, *placements):
+    empty = n.core_files.snapshot().markdown
+    n.memory_agents.model = DeterministicCiDoubleModel(scripted_by_schema={"chat_memory_manager": {
+        "placements": [dict(zip(("item", "basis", "page"), entry, strict=True)) for entry in placements],
+        "markdown": empty.replace("# memory.md\n", f"# memory.md\n{body}\n").replace(
+            "# identity.md\n", "# identity.md\n- Role: sea captain\n")}})
+    return n.capture_core_files(message="Synthetic.", ask_before_save=True).proposal.changes
+
+
+@pytest.mark.parametrize("basis", ["this_request", "passing", "not_real", "not_the_owners_claim"])
+def test_a_page_with_nothing_lasting_placed_on_it_cannot_change(basis):
+    assert _placed(owner(), "- Moods.", ("moods", basis, "memory")) == ()
+
+
+def test_a_broken_draft_is_ignored_when_nothing_was_placed():
+    n = owner()
+    n.memory_agents.model = DeterministicCiDoubleModel(scripted_by_schema={"chat_memory_manager": {
+        "placements": [], "markdown": "# memory.md\n"}})
+    assert n.capture_core_files(message="Synthetic.", ask_before_save=False).proposal.changes == ()
+    assert not n.store.list_keys()
+
+
+def test_only_the_page_holding_a_lasting_item_changes():
+    changes = _placed(owner(), "- Likes tea.", ("tea", "lasting", "memory"), ("captain", "not_real", "identity"))
+    assert [(change.name, change.after) for change in changes] == [("memory.md", "- Likes tea.")]
 
 
 def test_protocol_credentials_are_removed_without_reinterpreting_ordinary_words():

@@ -50,6 +50,10 @@ An approved restricted or confidential fact goes directly to private PKM if the 
 
 Forgetting one item of a grouped record returns `forget_scope="record_part"` and always needs the owner's review. The model proposes what stays. The host accepts only a pure removal, where nothing is added, reworded or moved, and refuses it for a branch with active recipients or a specialist owner. The other items keep their values. Forgetting every item of a grouped record in one request is refused.
 
+Before writing a page, the chat memory manager notes what the owner is doing, then gives every item a basis. Only `lasting` and `removal` may change a page. A request for one answer, a passing remark, an imagined scene and somebody else's words may not. The host puts back any page on which nothing was placed for one of those two reasons. This check covers whole pages. It cannot catch an extra line on a page that also received a real change, so review still matters.
+
+The structure agent writes one `exposure` sentence before it labels a record: what a stranger who read it could reach, enter, find or take. Facts about physical access to the owner's space or belongings are `restricted`. The sentence is a working note and is not stored.
+
 ## 2. Continuous Wiki Maintenance, RYOW Barrier, Deletion Fences, and Transactional Review
 
 Alongside the 6 model-backed agents, `src/hussh_memory_core/memory/maintenance.py` and `src/hussh_memory_core/memory/review.py` enforce deterministic encrypted memory hygiene and consistency:

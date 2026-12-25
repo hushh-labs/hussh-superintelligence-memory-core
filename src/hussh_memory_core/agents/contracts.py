@@ -374,6 +374,8 @@ class PkmStructureOutput(BaseModel):
 PKM_STRUCTURE_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        # A working note written before the labels. It is not part of the stored contract.
+        "exposure": {"type": "string"},
         "candidate_payload": {"type": "object", "additionalProperties": True},
         "structure_decision": {
             "type": "object",
@@ -428,6 +430,7 @@ PKM_STRUCTURE_JSON_SCHEMA: dict[str, Any] = {
         },
     },
     "required": [
+        "exposure",
         "candidate_payload",
         "structure_decision",
         "write_mode",
@@ -461,25 +464,30 @@ CHAT_MEMORY_JSON_SCHEMA: dict[str, Any] = {
     "required": ["markdown"],
     "additionalProperties": False,
 }
+# Why an item is, or is not, something to keep. Only the first two may change a page.
+PLACEMENT_BASES = ("lasting", "removal", "this_request", "passing", "not_real", "not_the_owners_claim")
+KEPT_BASES = frozenset({"lasting", "removal"})
 # The paged document places every item before any page is written.
 CHAT_MEMORY_PAGED_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "reading": {"type": "string"},
         "placements": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
                     "item": {"type": "string"},
+                    "basis": {"type": "string", "enum": list(PLACEMENT_BASES)},
                     "page": {"type": "string", "enum": ["memory", "identity", "soul", "style", "none"]},
                 },
-                "required": ["item", "page"],
+                "required": ["item", "basis", "page"],
                 "additionalProperties": False,
             },
         },
         "markdown": {"type": "string"},
     },
-    "required": ["placements", "markdown"],
+    "required": ["reading", "placements", "markdown"],
     "additionalProperties": False,
 }
 

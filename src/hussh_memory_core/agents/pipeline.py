@@ -22,6 +22,7 @@ from ..memory import (
     strip_secret_spans,
 )
 from ..memory.contracts import MAX_CLAIM_CHARS, require_clean_value, validate_domain, validate_item_path
+from ..memory.core_files import keep_unplaced_pages
 from ..memory.review import is_paged_memory
 from ..memory.wiki import describe_value
 from ..pchp.scope_registry import MEMORY_WRITER
@@ -30,6 +31,7 @@ from .contracts import (
     CHAT_MEMORY_PAGED_JSON_SCHEMA,
     CHAT_STM_JSON_SCHEMA,
     INTENT_JSON_SCHEMA,
+    KEPT_BASES,
     MERGE_JSON_SCHEMA,
     PKM_STRUCTURE_JSON_SCHEMA,
     SEGMENTATION_JSON_SCHEMA,
@@ -327,6 +329,13 @@ class OperatingMemoryAgentPipeline:
             json_schema=CHAT_MEMORY_PAGED_JSON_SCHEMA if paged else CHAT_MEMORY_JSON_SCHEMA,
         )
         parsed = ChatMemoryProposal.model_validate_json(turn.content)
+        placements = json.loads(turn.content).get("placements") if paged else None
+        if placements is not None:
+            # A page may change only when the model placed something to keep on it.
+            placed = {entry["page"] for entry in placements if entry["basis"] in KEPT_BASES}
+            parsed = parsed.model_copy(
+                update={"markdown": keep_unplaced_pages(current_markdown, parsed.markdown, placed)}
+            )
         # Hard secret-sanitization gate before accepting any proposed memory.md replacement
         cleaned_md, hits = strip_secret_spans(parsed.markdown)
         if hits > 0:

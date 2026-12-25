@@ -95,3 +95,12 @@ def test_missing_snapshot_or_empty_replacement_preserves_existing_record(prior, 
     assert before == (node.pkm.list_documents(), node.wiki.list_pages())
     if refusal == "PKM_PRIOR_VALUE_OVER_LIMIT":
         assert not seen
+
+
+def test_the_exposure_note_comes_before_the_labels_and_is_not_kept():
+    from hussh_memory_core.agents import PKM_STRUCTURE_JSON_SCHEMA
+    from hussh_memory_core.agents.contracts import PkmStructureOutput
+
+    assert list(PKM_STRUCTURE_JSON_SCHEMA["properties"])[0] == "exposure"
+    assert "exposure" in PKM_STRUCTURE_JSON_SCHEMA["required"]
+    assert "exposure" not in PkmStructureOutput.model_fields
