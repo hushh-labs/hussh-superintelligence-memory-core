@@ -145,7 +145,7 @@ class EncryptedWikiLibrary:
         target_item_path: str | None = None,
         observed_at: str | None = None,
     ) -> tuple[WikiPageRevision, WikiClaim, list[str]]:
-        """Autowriter entry: create page or supersede active claims sharing `topic_key` with full provenance."""
+        """Autowriter entry: create page or supersede active claims sharing a PKM target or an unbound topic with full provenance."""
         if not sources:
             raise MemoryRefused("WIKI_SOURCE_REQUIRED", "Every wiki claim requires at least one WikiSourceRef")
         clean_stmt, secret_hits = strip_secret_spans(statement.strip())
@@ -187,14 +187,23 @@ class EncryptedWikiLibrary:
         )
 
         superseded_ids: list[str] = []
-        # Cross-page supersession: ensure `topic_key` has a single active truth across all Wiki pages
+
+        def replaces(prior: WikiClaim) -> bool:
+            # A bound PKM identity survives changes to display keys, including
+            # pre-upgrade truncated slugs. Untargeted topics stay independent.
+            if prior.status != "active":
+                return False
+            if new_claim.target_domain and new_claim.target_item_path:
+                return (prior.target_domain, prior.target_item_path) == (target_domain, target_item_path)
+            return not prior.target_domain and not prior.target_item_path and prior.topic_key == new_claim.topic_key
+
         for sibling_page in self.list_pages():
             if sibling_page.page_id == page_id:
                 continue
             sibling_changed = False
             sibling_claims: list[WikiClaim] = []
             for prior in sibling_page.claims:
-                if prior.status == "active" and prior.topic_key == new_claim.topic_key:
+                if replaces(prior):
                     superseded_ids.append(prior.claim_id)
                     sibling_changed = True
                     sibling_claims.append(
@@ -234,7 +243,7 @@ class EncryptedWikiLibrary:
                     )
                 )
                 for old_c in sibling_page.claims:
-                    if old_c.status == "active" and old_c.topic_key == new_claim.topic_key:
+                    if replaces(old_c):
                         for hook in self._on_claim_invalidated:
                             hook(
                                 page_id=sibling_page.page_id,
@@ -246,7 +255,7 @@ class EncryptedWikiLibrary:
         updated_claims: list[WikiClaim] = []
         if existing is not None:
             for prior in existing.claims:
-                if prior.status == "active" and prior.topic_key == new_claim.topic_key:
+                if replaces(prior):
                     superseded_ids.append(prior.claim_id)
                     updated_claims.append(
                         prior.model_copy(update={"status": "superseded", "superseded_by": new_claim_id})

@@ -5,7 +5,7 @@
 ## Verification Checklist
 
 - [ ] Commits are DCO-signed (`git commit -s`) and targeted via pull request to `main` (never pushed directly to `main`).
-- [ ] Frozen trust seams (`custody.py`, `memory/`, `pchp/`, `assert_loopback_endpoint`, and `harness/` 16-gate / `VOID` rules) are preserved without weakening.
+- [ ] Frozen trust seams (`custody.py`, `memory/`, `pchp/`, `assert_loopback_endpoint`, and `harness/` 20-gate / `VOID` rules) are preserved without weakening.
 - [ ] Local CI gates pass:
   - `pytest -q`
   - `python3 scripts/verify_doc_brand.py`

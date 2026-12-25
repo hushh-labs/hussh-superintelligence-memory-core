@@ -12,7 +12,7 @@ This guide defines the exact boundary between **frozen security and harness cont
 | :--- | :--- | :--- |
 | **`custody.py` & `memory/`** | **Frozen** | `HCE1` AES-256-GCM envelope custody, per-item DEK shredding (`forget`), unified `EncryptedBlobStore`, global `topic_key` supersession, PKM CAS revisions, specialist conflict guard, anti-broadening fence, non-externalizable domains, and `WikiMaintenanceRunner` 5-outcome forget propagation |
 | **`pchp/`** | **Frozen** | Fail-closed scope registry, `CRT`, `HFG:` `DAT` capability handles, `SealedEnvelope`, `HashChainedTransparencyLog`, and `PuppyRelayEndpoint` `X25519` anti-replay and direction enforcement |
-| **`harness/` & Loopback Guard** | **Frozen** | 16-gate Layer-1 conformance, `assert_loopback_endpoint`, per-agent `T_model` / `T_commit` split, Track A `3.5 GB` / `3.0 GB` budget reporting, and Layer-2 blind control `VOID` scoring |
+| **`harness/` & Loopback Guard** | **Frozen** | 20-gate Layer-1 conformance, `assert_loopback_endpoint`, per-agent `T_model` / `T_commit` split, Track A `3.5 GB` / `3.0 GB` budget reporting, and Layer-2 blind control `VOID` scoring |
 | **Typed Agent Contracts (`agents/contracts.py`)** | **Frozen Schema** | The 6 canonical output schemas (`SegmentationOutput`, `IntentOutput`, `MergeOutput`, `PkmStructureOutput`, `ChatMemoryProposal`, `ShortTermSummary`) ensuring drop-in production harvestability |
 | **Model Adapter (`LocalModelPort`)** | **Open Innovation** | Quantized weights (`Q4_K_M`, `QAT`, `MLX`, `ExecuTorch`, `llama.cpp`), LoRA/QLoRA adapters, distilled checkpoints, and grammar-constrained JSON decoding (`json_schema` / `GBNF` / Outlines) |
 | **Agent Execution Strategy (`MemoryPipelinePort`)** | **Open Innovation** | Shared KV-prefix caching across the 6 operating agents, stage-specific LoRA hot-swapping, or **fused 1- or 2-pass distilled checkpoints** emitting the exact same typed contracts, plus Track A / Track B sensitivity-aware routing |
@@ -63,7 +63,7 @@ Run these commands locally before sharing benchmarks or pull requests:
 # 1. Full unit and negative-control test suite
 pytest -q
 
-# 2. Layer-1 16-gate conformance against your actual resident local model
+# 2. Layer-1 20-gate conformance against your actual resident local model
 hussh-memory conformance --lmstudio-model <your-model-id>
 
 # 3. Dedicated 6-agent operating memory benchmark + maintenance lint
@@ -75,7 +75,7 @@ hussh-memory inspect --store-dir .local_store/verify
 ```
 
 Confirm in the JSON output that:
-- `all_conformance_checks_passed` is `true` (`gates_passed == 16`)
+- `all_conformance_checks_passed` is `true` (`gates_passed == 20`)
 - `telemetry.leaderboard_eligible` is `true`
 - `telemetry.semantic_boundary_clean` is `true`
 - `maintenance_lint.healthy` is `true`

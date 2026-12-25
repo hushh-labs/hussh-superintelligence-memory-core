@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import re
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -60,39 +59,23 @@ DEFAULT_DOMAIN_CHOICES: tuple[str, ...] = (
 )
 
 
-def _slug_topic_key(path: str, fallback: str) -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9_]+", "_", path.replace(".", "_")).strip("_").lower()
-    return cleaned[:64] or fallback
-
-
-def _extract_concise_value(payload: dict[str, Any], fallback: str) -> Any:
-    """Pull a crisp value or summary from nested `candidate_payload` for Wiki + PKM projection."""
-    if not payload:
-        return fallback
-    if "value" in payload and payload["value"] not in (None, ""):
+def _project_value(payload: dict[str, Any]) -> Any:
+    """Unwrap a single value, never guess a preferred sibling or nested leaf."""
+    if set(payload) == {"value"} or (
+        set(payload) == {"summary", "value"} and payload["summary"] == payload["value"]
+    ):
         return payload["value"]
-    if "summary" in payload and isinstance(payload["summary"], str) and payload["summary"].strip():
-        return payload["summary"].strip()
-    for val in payload.values():
-        if isinstance(val, dict):
-            nested = _extract_concise_value(val, "")
-            if nested not in (None, ""):
-                return nested
-        elif isinstance(val, (str, int, float, bool)) and str(val).strip():
-            return val
     return payload
 
 
-def _has_sensitive_label(structure: PkmStructureOutput) -> bool:
-    """Return True if any sensitivity label is restricted/confidential or domain is non-externalizable."""
+def _has_sensitive_label(structure: PkmStructureOutput, path: str) -> bool:
     dec = structure.structure_decision
-    if dec.target_domain.strip().lower() in NON_EXTERNALIZABLE_DOMAINS:
-        return True
-    if any(level in ("restricted", "confidential") for level in dec.sensitivity_labels.values()):
-        return True
-    if dec.json_paths and not dec.externalizable_paths:
-        return True
-    return False
+    return (
+        dec.target_domain in NON_EXTERNALIZABLE_DOMAINS
+        or set(dec.json_paths) != {path}
+        or set(dec.externalizable_paths) != {path}
+        or dec.sensitivity_labels != {path: "standard"}
+    )
 
 
 class OperatingMemoryAgentPipeline:
@@ -346,19 +329,23 @@ class OperatingMemoryAgentPipeline:
         origin: str = "files",
         filename: str = "owner_turn.txt",
         reserved_branches: tuple[tuple[str, str], ...] = (),
+        review_mode: bool = False,
+        upload: bool = False,
+        media_type: str = "text/plain",
         confirm: Callable[[SegmentedCommitOutcome], bool] | None = None,
     ) -> MemoryPipelineTurnResult:
         """Run full 4-stage pipeline (`Segmentation -> Intent -> Merge -> Structure`) and commit encrypted state."""
         telemetries: list[AgentStageTelemetry] = []
         t_commit_total_ms = 0.0
 
+        admit_chat_message(message, max_chars=CHAT_MESSAGE_MAX_CHARS)
         # Persist raw inbound utterance as an encrypted blob for immutable provenance
         t_c0 = time.perf_counter()
         raw_blob = node.blobs.put_blob(
             origin=origin,
             filename=filename,
             payload=message,
-            media_type="text/plain",
+            media_type=media_type,
             tags=("private_turn_source",),
             observed_at=observed_at,
         )
@@ -381,8 +368,7 @@ class OperatingMemoryAgentPipeline:
                     "summary": str(d.value)[:200],
                 }
                 for d in existing_docs
-                if not d.local_only and d.exposure_eligibility
-                and node.reserved_branches.rule_for(d.domain, d.item_path) is None
+                if d.projection_state != "stale" and node.reserved_branches.rule_for(d.domain, d.item_path) is None
             ]
 
             intent_out, intent_tel = self.classify_intent(
@@ -432,6 +418,8 @@ class OperatingMemoryAgentPipeline:
                 if deleting:
                     if not merge_out.target_domain or not merge_out.target_entity_path:
                         raise MemoryRefused("PKM_DELETE_TARGET_REQUIRED")
+                    if upload or origin != "files" or intent_out.mutation_intent != "delete":
+                        raise MemoryRefused("PKM_DELETE_AUTHORITY_REQUIRED")
                     domain, path = merge_out.target_domain, merge_out.target_entity_path
                 else:
                     try:
@@ -449,16 +437,17 @@ class OperatingMemoryAgentPipeline:
                         continue
                     require_clean_value(struct_out.model_dump(mode="json"))
                     domain = struct_out.structure_decision.target_domain
-                    path = (
-                        merge_out.target_entity_path
-                        if merge_out.merge_mode in ("extend_entity", "correct_entity") and merge_out.target_entity_path
-                        else struct_out.primary_json_path
-                    )
+                    path = struct_out.primary_json_path
+                    if intent_out.mutation_intent == "delete":
+                        raise MemoryRefused("PKM_TARGET_MISMATCH")
+                    if merge_out.merge_mode in ("extend_entity", "correct_entity"):
+                        if domain != merge_out.target_domain or path != merge_out.target_entity_path:
+                            raise MemoryRefused("PKM_TARGET_MISMATCH")
                 domain = validate_domain(domain, allow_internal=True)
                 path = validate_item_path(path)
                 existing, generation = node.pkm.get_document_with_generation(domain, path)
                 private = bool(existing and existing.local_only) or (
-                    proposal.structure is not None and _has_sensitive_label(proposal.structure)
+                    proposal.structure is not None and _has_sensitive_label(proposal.structure, path)
                 )
                 proposal = proposal.model_copy(update={
                     "pkm_target": f"{domain}.{path}", "target_revision": existing.revision if existing else 0,
@@ -467,9 +456,14 @@ class OperatingMemoryAgentPipeline:
                 node.reserved_branches.require_write(domain, path, MEMORY_WRITER)
                 if (deleting or private) and existing and existing.writer_authority == "specialist":
                     raise MemoryRefused("PKM_SPECIALIST_CONFLICT")
-                if deleting:
-                    if existing is None:
+                if merge_out.merge_mode in ("extend_entity", "correct_entity", "delete_entity"):
+                    if existing is None or not any(
+                        e["domain"] == domain and e["item_path"] == path
+                        and (not merge_out.target_entity_id or e["entity_id"] == merge_out.target_entity_id)
+                        for e in existing_entities
+                    ):
                         raise MemoryRefused("PKM_DOCUMENT_NOT_FOUND")
+                if deleting:
                     if node.data_door.active_recipient_count_for_domain(domain):
                         raise MemoryRefused("PKM_GRANT_PINNED")
                     linked = None
@@ -488,7 +482,21 @@ class OperatingMemoryAgentPipeline:
                     })
 
                 pending = proposal.model_copy(update={"pending_confirmation": True}, deep=True)
-                if confirm is None or confirm(pending.model_copy(deep=True)) is not True:
+                # A callback is always a veto. Silent writes require both model stages
+                # and an ordinary, unshared, new owner fact. Files are evidence only.
+                needs_review = (
+                    review_mode or upload or origin != "files" or deleting or private
+                    or existing is not None or intent_out.requires_confirmation
+                    or intent_out.mutation_intent != "create"
+                    or struct_out.write_mode != "can_save" or not struct_out.candidate_payload
+                    or seg.source_text not in message or seg_out.has_more_candidates
+                    or merge_out.merge_mode != "create_entity"
+                    or (merge_out.target_domain and merge_out.target_domain != domain)
+                    or node.data_door.active_recipient_count_for_domain(domain) > 0
+                )
+                if (confirm is None and needs_review) or (
+                    confirm is not None and confirm(pending.model_copy(deep=True)) is not True
+                ):
                     outcomes.append(pending)
                     continue
 
@@ -496,6 +504,15 @@ class OperatingMemoryAgentPipeline:
                 started = time.perf_counter()
                 node.pkm.check_writable_generation(domain, path, generation)
                 if deleting:
+                    if linked:
+                        statements = [
+                            c.statement for page in node.wiki.list_pages() for c in page.claims
+                            if c.target_domain == domain and c.target_item_path == path
+                            and (c.claim_id == linked[1] or c.status == "superseded")
+                        ]
+                        node.record_chat_memory_transition(
+                            previous_markdown="\n".join(statements), next_markdown=""
+                        )
                     forgotten = node.pkm.forget_document(
                         domain, path, writer=MEMORY_WRITER, expected_generation=generation,
                     )
@@ -510,7 +527,7 @@ class OperatingMemoryAgentPipeline:
                         kind="blob_object", ref_id=raw_blob.blob_id, observed_at=observed_at,
                         excerpt=seg.source_text[:160],
                     )
-                    concise = _extract_concise_value(struct_out.candidate_payload, seg.source_text)
+                    concise = _project_value(struct_out.candidate_payload) if struct_out.candidate_payload else seg.source_text
                     if private:
                         doc = node.pkm.put_document(
                             domain=domain, item_path=path, value=struct_out.candidate_payload or concise,
@@ -521,7 +538,7 @@ class OperatingMemoryAgentPipeline:
                     else:
                         rev, claim, _ = node.wiki.upsert_claim(
                             folder=domain, title=f"{domain.replace('_', ' ').title()} Memory",
-                            topic_key=_slug_topic_key(path, f"claim_{idx}"), statement=seg.source_text,
+                            topic_key=f"{domain}.{path}", statement=seg.source_text,
                             sources=(src_ref,), structured_value=concise, target_domain=domain,
                             target_item_path=path, observed_at=observed_at,
                         )
@@ -548,6 +565,6 @@ class OperatingMemoryAgentPipeline:
             t_model_total_ms=t_model_total,
             t_commit_ms=round(t_commit_total_ms, 3),
             total_tokens=total_tokens,
-            semantic_boundary_clean=all(t.schema_valid for t in telemetries)
+            semantic_boundary_clean=not seg_out.has_more_candidates and all(t.schema_valid for t in telemetries)
             and not any(o.refusal == "PKM_INVALID_STRUCTURE" for o in outcomes),
         )

@@ -1,6 +1,6 @@
 # hussh Superintelligence Memory Core
 
-> Standalone Apache-2.0 Python core for On-Device Personal Superintelligence: 6 operating memory agents over shared PKM Memory Kernel v3, unified encrypted Blob Objects, Personal Wiki Autowriter and Maintenance Runner, schema-flexible NoSQL PKM Document Store, channel-agnostic PCHP Information Door (`CRT`, `HFG:` Information Access Token, Sealed Envelope, Hash-Chained Transparency Log), Track B Sealed Puppy Relay (`X25519 + AES-256-GCM`), loopback-only LM Studio runtime port, Track A smartphone memory budget (`<= 3.5 GB` hard ceiling, `<= 3.0 GB` efficiency target), and two-layer 16-gate conformance + blind evaluation harness.
+> Standalone Apache-2.0 Python core for On-Device Personal Superintelligence: 6 operating memory agents over shared PKM Memory Kernel v3, unified encrypted Blob Objects, Personal Wiki Autowriter and Maintenance Runner, schema-flexible NoSQL PKM Document Store, channel-agnostic PCHP Information Door (`CRT`, `HFG:` Information Access Token, Sealed Envelope, Hash-Chained Transparency Log), Track B Sealed Puppy Relay (`X25519 + AES-256-GCM`), loopback-only LM Studio runtime port, Track A smartphone memory budget (`<= 3.5 GB` hard ceiling, `<= 3.0 GB` efficiency target), and two-layer 20-gate conformance + blind evaluation harness.
 
 ## Ecosystem Surfaces
 
@@ -15,7 +15,7 @@
 - [docs/memory-agents.md](docs/memory-agents.md): 6 operating memory agents (`agent_memory_segmentation`, `agent_memory_intent`, `agent_memory_merge`, `agent_pkm_structure`, `agent_chat_memory_manager`, `agent_chat_stm`) over shared Kernel v3, `WikiMaintenanceRunner` 5-outcome forget propagation, and `agents-bench`.
 - [docs/memory-and-blobs.md](docs/memory-and-blobs.md): Unified Encrypted Blob Store (`files`, `connector:*`, `wiki`), `HCE1` custody, Personal Wiki Autowriter supersession, cryptographic erasure (`forget`), and schema-flexible NoSQL PKM safety fences.
 - [docs/pchp-and-puppy-relay.md](docs/pchp-and-puppy-relay.md): PCHP Information Door four primitives (`CRT`, `HFG:` token, `SealedEnvelope`, `HashChainedTransparencyLog`), fail-closed scope tiers, pairwise subject pseudonyms, and Track B `X25519` Sealed Puppy Relay wire contract.
-- [docs/harness-and-tracks.md](docs/harness-and-tracks.md): Two-layer evaluation harness, Track A (`<= 3.5 GB` hard cap / `<= 3.0 GB` efficiency target) and Track B hardware topology, 16 Layer-1 conformance gates, split per-agent `T_model` / `T_commit` metrics, Layer-2 blind review-queue judge, CLI workflow, and pre-registered holdout SHA-256 commitment.
+- [docs/harness-and-tracks.md](docs/harness-and-tracks.md): Two-layer evaluation harness, Track A (`<= 3.5 GB` hard cap / `<= 3.0 GB` efficiency target) and Track B hardware topology, 20 Layer-1 conformance gates, split per-agent `T_model` / `T_commit` metrics, Layer-2 blind review-queue judge, CLI workflow, and pre-registered holdout SHA-256 commitment.
 - [docs/extension-guide.md](docs/extension-guide.md): Frozen trust seams vs. open innovation seams, `LocalModelPort` and `MemoryPipelinePort` integration contracts, JSON Schemas, and pre-submission checklist.
 - [datasets/public_dev/README.md](datasets/public_dev/README.md): Synthetic fictional profile fixtures (`profile_01_arjun_mehta.json`).
 

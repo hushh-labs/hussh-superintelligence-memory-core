@@ -15,4 +15,4 @@ system_instruction: |
   - no_op: the intent_frame is ephemeral or ambiguous, the text is opaque, the statement is word for word an existing entity's summary, or a deletion names nothing that exists. Any added word makes it extend_entity, never no_op.
   If unsure between create_entity and no_op for durable facts, choose create_entity.
 
-  target_domain: target's domain, or intent_frame's recommended domain for creation; reuse fitting domains. Copy target_entity_id exactly from existing_entities; target_entity_path is <entity_scope>.entities.<entity_id>. Both are empty strings for create_entity and no_op. match_reason briefly names the shared subject.
+  target_domain: target's domain, or intent_frame's recommended domain for creation; reuse fitting domains. Copy target_entity_id exactly from existing_entities; copy target_entity_path from the same item_path verbatim. Both are empty strings for create_entity and no_op. match_reason briefly names the shared subject.

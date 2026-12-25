@@ -49,6 +49,7 @@ def test_pchp_fail_closed_scopes_pairwise_pseudonym_and_revocation() -> None:
         source_id=mint_prefixed_id("wsr", b"s1"),
         kind="owner_direct",
         ref_id="t1",
+        excerpt="unrelated private detail",
         observed_at="2026-11-20T00:00:00+00:00",
     )
     pkm.put_document(
@@ -105,6 +106,7 @@ def test_pchp_fail_closed_scopes_pairwise_pseudonym_and_revocation() -> None:
     opened = env.open_with_session_key(key)
     assert opened["facts"] == {"story.career.current_employer": "Nova Labs"}
     assert opened["missing_scopes"] == ["story.career.start_date"]
+    assert "unrelated private detail" not in json.dumps(opened)
 
     # Revocation immediately blocks further reads and preserves valid hash-chained receipts
     door.revoke_grant(crt.grant_id)
@@ -146,23 +148,23 @@ def test_puppy_relay_replay_tamper_and_direction_violation() -> None:
 
     rogue_aad = {
         "v": 1,
-        "ownerId": "owner_01",
+        "hushhId": "owner_01",
         "deviceId": computer.device_id,
         "sessionId": "ses_99",
         "epoch": 1,
-        "seq": 99,
+        "seq": 1,
         "dir": DIR_COMPUTER_TO_PHONE,
         "innerType": "inference.response",
     }
     rogue_ct = AESGCM(computer.frame_key).encrypt(
-        deterministic_nonce(DIR_COMPUTER_TO_PHONE, 99),
+        deterministic_nonce(DIR_COMPUTER_TO_PHONE, 1),
         json.dumps({"type": "inference.request", "prompt": "hijack"}).encode("utf-8"),
         canonical_frame_aad(rogue_aad),
     )
     rogue_frame = {
         "type": "sealed",
-        "aad": rogue_aad,
-        "ciphertext_b64": base64.b64encode(rogue_ct).decode("ascii"),
+        **{k: rogue_aad[k] for k in ("v", "dir", "seq", "innerType")},
+        "ciphertext": base64.b64encode(rogue_ct).decode("ascii"),
     }
     with pytest.raises(PuppyRelayError) as smug_err:
         phone.open_frame(rogue_frame)
@@ -171,14 +173,11 @@ def test_puppy_relay_replay_tamper_and_direction_violation() -> None:
 
     # Negative control 3: AAD tampering fails session binding check
     reply = computer.seal_frame("inference.response", {"answer": "Nova Labs"})
-    tampered = {
-        "type": "sealed",
-        "aad": {**reply["aad"], "sessionId": "forged_session"},
-        "ciphertext_b64": reply["ciphertext_b64"],
-    }
-    with pytest.raises(PuppyRelayError) as bind_err:
-        phone.open_frame(tampered)
-    assert bind_err.value.code == "RELAY_SESSION_BINDING_MISMATCH"
+    phone.session_id = "foreign_session"
+    with pytest.raises(PuppyRelayError, match="RELAY_AUTH_FAILED") as bind_err:
+        phone.open_frame(reply)
+    phone.session_id = "ses_99"
+    assert phone.open_frame(reply) == ("inference.response", {"answer": "Nova Labs"})
     assert bind_err.value.ws_close_code == 1008
 
     # Negative control 4: incarnation-epoch rotation fences stale-epoch frames from replaced gVisor pods (1008)
@@ -203,7 +202,7 @@ def test_puppy_relay_replay_tamper_and_direction_violation() -> None:
     assert pod_ep.incarnation_epoch == 2
     with pytest.raises(PuppyRelayError) as epoch_err:
         pod_ep.open_frame(old_epoch_reply)
-    assert epoch_err.value.code == "RELAY_INCARNATION_EPOCH_MISMATCH"
+    assert epoch_err.value.code == "RELAY_AUTH_FAILED"
     assert epoch_err.value.ws_close_code == 1008
 
 
@@ -343,13 +342,13 @@ def test_relay_counters_span_incarnations_in_both_directions() -> None:
         ):
             payload = {"text": "same message"}
             frame = sender.seal_frame(kind, payload)
-            aad = frame["aad"]
+            aad = frame
             pair = (sender.frame_key, deterministic_nonce(aad["dir"], aad["seq"]))
             if pair in seen:
                 pytest.fail("Relay reused an encryption input across incarnations")
             seen.add(pair)
             # Exclude the authentication tag, which also depends on the epoch.
-            body = base64.b64decode(frame["ciphertext_b64"])[:-16]
+            body = base64.b64decode(frame["ciphertext"])[:-16]
             assert body not in ciphertexts
             ciphertexts.add(body)
             assert receiver.open_frame(frame) == (kind, payload)

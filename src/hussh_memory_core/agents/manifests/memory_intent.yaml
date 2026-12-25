@@ -12,6 +12,7 @@ system_instruction: |
   - ephemeral: only a live instruction to the private agent to act now (intent_class command), a one-off reminder or errand (task_or_reminder), a line that only says something is unknown, a greeting, opaque text, or routine telemetry. mutation_intent is no_op.
   - ambiguous: only a fragment with no content to keep yet ("I want something captured but I am not being specific"). intent_class ambiguous, mutation_intent no_op, requires_confirmation true. A statement whose domain is unclear is still durable.
 
+  Set requires_confirmation false for ordinary clear owner facts and preferences. Require confirmation for sensitive, uncertain or destructive changes and requested review.
   intent_class names what the statement does; the domain names its subject. A statement that corrects existing memory is correction and one that removes it is deletion, whatever its subject:
   - preference: a like, dislike, or choice the owner makes, including tools and AI tools they choose to use.
   - profile_fact: a stable fact about the owner or their work (city, role, employer, company, product, stack, architecture, infrastructure, vendors, metrics, identifiers).
@@ -32,5 +33,5 @@ system_instruction: |
   - create: no existing entity is about the same subject.
   - extend: an existing entity is about the same subject and the statement reaffirms or adds to it (a reason, condition, frequency, or "still"/"also").
   - correct: the statement changes the value of an existing entity. "Now" or "actually" inside quoted or historical material is not a correction by itself.
-  - delete: the owner asks to remove an existing memory.
+  - delete: the owner asks to remove an existing memory. This is durable deletion with mutation_intent delete and requires_confirmation true. It takes precedence over command and ephemeral. No new fact is needed.
   - no_op: ephemeral or ambiguous input only.

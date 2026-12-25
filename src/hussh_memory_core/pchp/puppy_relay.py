@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import base64
 import json
-from dataclasses import dataclass
+import re
+import time
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
@@ -19,7 +21,7 @@ DIR_PHONE_TO_COMPUTER = "p2d"
 DIR_COMPUTER_TO_PHONE = "d2p"
 _DIR_BYTE: dict[str, int] = {DIR_PHONE_TO_COMPUTER: 0x00, DIR_COMPUTER_TO_PHONE: 0x01}
 _KEY_INFO = b"hussh/puppy-envelope/aes256gcm/v1"
-_AAD_KEYS = frozenset({"v", "ownerId", "deviceId", "sessionId", "epoch", "seq", "dir", "innerType"})
+_AAD_KEYS = frozenset({"v", "hushhId", "deviceId", "sessionId", "epoch", "seq", "dir", "innerType"})
 _MAX_INNER_BYTES = 1_048_576
 
 # Canonical WebSocket close codes aligned with the Private Pod Puppy Relay door (`pod_puppy_relay.py`).
@@ -71,19 +73,33 @@ def derive_session_frame_key(private_key: X25519PrivateKey, peer_public_b64: str
 def canonical_frame_aad(aad: dict[str, Any]) -> bytes:
     if set(aad.keys()) != _AAD_KEYS:
         raise PuppyRelayError("RELAY_AAD_KEYS_INVALID", "AAD must contain the exact 8 binding fields")
-    if aad["v"] != ENVELOPE_VERSION or aad["dir"] not in _DIR_BYTE:
+    if (type(aad["v"]) is not int or aad["v"] != ENVELOPE_VERSION
+            or not isinstance(aad["dir"], str) or aad["dir"] not in _DIR_BYTE):
         raise PuppyRelayError("RELAY_AAD_HEADER_INVALID", "Unrecognized version or direction")
     for field_name in ("epoch", "seq"):
         val = aad[field_name]
         if isinstance(val, bool) or not isinstance(val, int) or val < 1:
             raise PuppyRelayError("RELAY_AAD_COUNTER_INVALID", f"{field_name} must be positive int")
-    return json.dumps(aad, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    for name in ("hushhId", "deviceId", "sessionId", "innerType"):
+        if not isinstance(aad[name], str) or not aad[name]:
+            raise PuppyRelayError("RELAY_AAD_HEADER_INVALID", name)
+    return json.dumps(aad, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
 def deterministic_nonce(direction: str, seq: int) -> bytes:
-    if direction not in _DIR_BYTE or seq < 1 or seq >= (1 << 64):
+    if direction not in _DIR_BYTE or type(seq) is not int or not 1 <= seq < 2**63:
         raise PuppyRelayError("RELAY_NONCE_INVALID", f"Invalid direction={direction} or seq={seq}")
     return bytes([_DIR_BYTE[direction], 0, 0, 0]) + seq.to_bytes(8, "big")
+
+
+def valid_capabilities(value: Any) -> tuple[str, ...] | None:
+    """An omitted declaration differs from an explicit empty allowlist."""
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise PuppyRelayError("RELAY_CAPABILITIES_INVALID")
+    names = (str(item or "").strip() for item in value[:32])
+    return tuple(name for name in names if re.fullmatch(r"[a-z0-9_.-]{1,64}", name))
 
 
 @dataclass
@@ -95,11 +111,14 @@ class PuppyRelayEndpoint:
     device_id: str
     session_id: str
     epoch: int
-    frame_key: bytes
-    _tx_seq: int = 0
-    _rx_seq: int = 0
+    frame_key: bytes = field(repr=False)
+    _tx_seq: int = field(default=0, init=False)
+    _rx_seq: int = field(default=0, init=False)
+    _last_device_frame: float = field(default_factory=lambda: time.monotonic(), init=False)
 
     def __post_init__(self) -> None:
+        if len(self.frame_key) != 32:
+            raise PuppyRelayError("RELAY_KEY_LENGTH_INVALID")
         if self.role not in (_REQUESTER_ROLES | _DEVICE_ROLES):
             raise PuppyRelayError("RELAY_ROLE_INVALID", f"Unsupported relay role {self.role!r}")
         if isinstance(self.epoch, bool) or not isinstance(self.epoch, int) or self.epoch < 1:
@@ -135,6 +154,17 @@ class PuppyRelayEndpoint:
             )
         self.epoch = new_epoch
 
+    def check_device_silence(self) -> None:
+        """Hosts also schedule this check while idle, independent of outbound traffic."""
+        if self._is_requester_role and time.monotonic() - self._last_device_frame >= 180:
+            raise PuppyRelayError("RELAY_DEVICE_SILENT", ws_close_code=WS_CLOSE_GOING_AWAY)
+
+    def _aad(self, direction: str, seq: int, kind: str) -> bytes:
+        return canonical_frame_aad({
+            "v": ENVELOPE_VERSION, "hushhId": self.owner_id, "sessionId": self.session_id,
+            "deviceId": self.device_id, "epoch": self.epoch, "dir": direction, "seq": seq, "innerType": kind,
+        })
+
     def seal_frame(self, inner_type: str, payload: dict[str, Any]) -> dict[str, Any]:
         # Hard device-role invariant (`pod_puppy_relay.py`):
         # A trusted computer/device NEVER initiates `inference.request`; it only answers.
@@ -146,82 +176,62 @@ class PuppyRelayEndpoint:
                 RELAY_DEVICE_INFERENCE_REFUSAL_REASON,
                 ws_close_code=WS_CLOSE_POLICY_VIOLATION,
             )
-        raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        self.check_device_silence()
+        if payload.get("type", inner_type) != inner_type:
+            raise PuppyRelayError("RELAY_TYPE_MISMATCH")
+        body = payload if "type" in payload else {"type": inner_type, **payload}
+        raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
         if len(raw) > _MAX_INNER_BYTES:
-            raise PuppyRelayError("RELAY_FRAME_TOO_LARGE", f"{len(raw)} > {_MAX_INNER_BYTES}")
-
-        self._tx_seq += 1
+            raise PuppyRelayError("RELAY_FRAME_TOO_LARGE")
+        seq = self._tx_seq + 1
         direction = self._outbound_dir
-        aad_dict = {
-            "v": ENVELOPE_VERSION,
-            "ownerId": self.owner_id,
-            "deviceId": self.device_id,
-            "sessionId": self.session_id,
-            "epoch": self.epoch,
-            "seq": self._tx_seq,
-            "dir": direction,
-            "innerType": inner_type,
-        }
-        aad = canonical_frame_aad(aad_dict)
-        nonce = deterministic_nonce(direction, self._tx_seq)
-        ct = AESGCM(self.frame_key).encrypt(nonce, raw, aad)
+        aad = self._aad(direction, seq, inner_type)
+        ct = AESGCM(self.frame_key).encrypt(deterministic_nonce(direction, seq), raw, aad)
+        self._tx_seq = seq
         return {
-            "type": "sealed",
-            "aad": aad_dict,
-            "ciphertext_b64": base64.b64encode(ct).decode("ascii"),
+            "type": "sealed", "v": ENVELOPE_VERSION, "dir": direction, "seq": seq,
+            "innerType": inner_type, "ciphertext": base64.b64encode(ct).decode("ascii"),
         }
 
     def open_frame(self, frame: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-        if not isinstance(frame, dict) or frame.get("type") != "sealed":
-            raise PuppyRelayError("RELAY_MALFORMED_FRAME", "Expected type='sealed'")
-        aad_dict = frame.get("aad")
-        if not isinstance(aad_dict, dict):
-            raise PuppyRelayError("RELAY_MALFORMED_FRAME", "Missing AAD dictionary")
-        aad = canonical_frame_aad(aad_dict)
-
-        if aad_dict["dir"] != self._inbound_dir:
-            raise PuppyRelayError("RELAY_DIRECTION_MISMATCH", f"Expected {self._inbound_dir}")
-        if (
-            aad_dict["ownerId"] != self.owner_id
-            or aad_dict["deviceId"] != self.device_id
-            or aad_dict["sessionId"] != self.session_id
-        ):
-            raise PuppyRelayError("RELAY_SESSION_BINDING_MISMATCH", "Frame bound to foreign session/device")
-        if aad_dict["epoch"] != self.epoch:
-            raise PuppyRelayError(
-                "RELAY_INCARNATION_EPOCH_MISMATCH",
-                f"Frame incarnation epoch {aad_dict['epoch']} != active epoch {self.epoch}",
-                ws_close_code=WS_CLOSE_POLICY_VIOLATION,
-            )
-
-        seq = int(aad_dict["seq"])
-        if seq <= self._rx_seq:
-            raise PuppyRelayError("RELAY_REPLAY_DETECTED", f"Sequence {seq} <= last seen {self._rx_seq}")
-
-        inner_type = str(aad_dict["innerType"])
-        if self._is_requester_role and inner_type == "inference.request":
-            raise PuppyRelayError(
-                "RELAY_DIRECTION_VIOLATION",
-                RELAY_DEVICE_INFERENCE_REFUSAL_REASON,
-                ws_close_code=WS_CLOSE_POLICY_VIOLATION,
-            )
-
+        self.check_device_silence()
+        keys = {"type", "v", "dir", "seq", "innerType", "ciphertext"}
+        if (not isinstance(frame, dict) or set(frame) != keys or frame["type"] != "sealed"
+                or type(frame["v"]) is not int or frame["v"] != ENVELOPE_VERSION):
+            raise PuppyRelayError("RELAY_MALFORMED_FRAME")
+        if frame["dir"] != self._inbound_dir:
+            raise PuppyRelayError("RELAY_DIRECTION_MISMATCH")
+        seq, inner_type = frame["seq"], frame["innerType"]
         nonce = deterministic_nonce(self._inbound_dir, seq)
+        if seq <= self._rx_seq:
+            raise PuppyRelayError("RELAY_REPLAY_DETECTED")
+        if seq != self._rx_seq + 1:
+            raise PuppyRelayError("RELAY_SEQUENCE_GAP")
+        aad = self._aad(self._inbound_dir, seq, inner_type)
+        encoded = frame["ciphertext"]
+        if not isinstance(encoded, str) or len(encoded) > 4 * ((_MAX_INNER_BYTES + 66) // 3):
+            raise PuppyRelayError("RELAY_MALFORMED_FRAME")
         try:
-            ct = base64.b64decode(str(frame.get("ciphertext_b64") or ""), validate=True)
+            ct = base64.b64decode(encoded, validate=True)
+            if len(ct) > _MAX_INNER_BYTES + 64:
+                raise PuppyRelayError("RELAY_FRAME_TOO_LARGE")
             plaintext = AESGCM(self.frame_key).decrypt(nonce, ct, aad)
         except (InvalidTag, ValueError) as exc:
-            raise PuppyRelayError("RELAY_AUTH_FAILED", "Sealed frame failed AES-GCM authentication") from exc
-
-        decoded = json.loads(plaintext.decode("utf-8"))
-        if self._is_requester_role and isinstance(decoded, dict) and str(decoded.get("type") or "") == "inference.request":
-            raise PuppyRelayError(
-                "RELAY_DIRECTION_VIOLATION",
-                RELAY_DEVICE_INFERENCE_REFUSAL_REASON,
-                ws_close_code=WS_CLOSE_POLICY_VIOLATION,
-            )
-
+            raise PuppyRelayError("RELAY_AUTH_FAILED") from exc
+        if len(plaintext) > _MAX_INNER_BYTES:
+            raise PuppyRelayError("RELAY_FRAME_TOO_LARGE")
+        try:
+            decoded = json.loads(plaintext.decode("utf-8"))
+        except (ValueError, RecursionError) as exc:
+            raise PuppyRelayError("RELAY_MALFORMED_FRAME") from exc
+        if not isinstance(decoded, dict):
+            raise PuppyRelayError("RELAY_MALFORMED_FRAME")
+        if self._is_requester_role and "inference.request" in (inner_type, decoded.get("type")):
+            raise PuppyRelayError("RELAY_DIRECTION_VIOLATION", RELAY_DEVICE_INFERENCE_REFUSAL_REASON)
+        if decoded.pop("type", None) != inner_type:
+            raise PuppyRelayError("RELAY_TYPE_MISMATCH")
         self._rx_seq = seq
+        self._last_device_frame = time.monotonic()
         return inner_type, decoded
 
 

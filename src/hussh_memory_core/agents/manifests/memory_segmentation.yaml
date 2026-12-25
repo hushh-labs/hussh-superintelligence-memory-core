@@ -19,6 +19,7 @@ system_instruction: |
   not_memory lists every line you do not select, with its exact quote and one reason:
   - duplicate: it repeats, word for word, a claim already selected in this message.
   - disclaimer: it only says information is unknown, not supplied, or not retained, or it is a greeting or boilerplate with no fact. Never turn it into a positive claim.
+  A request to remove, correct, or forget information is an operation on stored memory, NEVER a disclaimer, even with no new fact. Include the entire request in segments. Distinguish "I do not know my old address" (disclaimer) from "Remove my old address" (segment).
   Nothing else is not_memory.
 
   Batching: return at most 8 segments, in source order. Set has_more_candidates=true when statements remain beyond this batch (the caller then sends smaller passages), otherwise false. Never omit a statement because the input is long.

@@ -21,6 +21,7 @@ from .puppy_relay import (
     PuppyRelayEndpoint,
     PuppyRelayError,
     pair_local_puppy_relay,
+    valid_capabilities,
 )
 from .scope_registry import (
     DEFAULT_RESERVED_BRANCH_RULES,
@@ -74,5 +75,6 @@ __all__ = [
     "WS_CLOSE_NORMAL",
     "WS_CLOSE_POLICY_VIOLATION",
     "pair_local_puppy_relay",
+    "valid_capabilities",
     "pairwise_subject_ref",
 ]

@@ -30,7 +30,7 @@ from ..memory import (
     WikiSourceRef,
     mint_prefixed_id,
 )
-from ..memory.contracts import require_clean_value
+from ..memory.contracts import MemoryRefused, require_clean_value
 from ..pchp import (
     PchpDataDoor,
     PuppyRelayEndpoint,
@@ -243,6 +243,57 @@ class PersonalIntelligenceNode:
         self.write_barrier.await_readable()
         return self.deletion_fence.hydrate(force=True).filter_recalled_statements(statements)
 
+    _OVERRIDES = ("identity.md", "soul.md", "style.md")
+
+    def edit_core_override(
+        self, name: str, content: str, *, confirm: Callable[[str, str, str], bool]
+    ) -> None:
+        """Trusted host action only. Review the exact name, old text and replacement."""
+        if name not in self._OVERRIDES or not isinstance(content, str) or len(content) > 32_000:
+            raise MemoryRefused("CORE_OVERRIDE_INVALID")
+        require_clean_value(content)
+        path = f"core/{name}"
+        raw, version = self.store.get_with_generation(path)
+        old = "" if raw is None else self.custody.open(
+            namespace="memory", item_id=name, object_path=path, blob=raw
+        ).decode("utf-8")
+        if confirm(name, old, content) is not True:
+            raise MemoryRefused("CORE_OVERRIDE_NOT_APPROVED")
+        sealed = self.custody.seal(
+            namespace="memory", item_id=name, object_path=path, plaintext=content.encode("utf-8")
+        )
+        if self.store.put_if_generation(path, sealed, version) is None:
+            raise MemoryRefused("CORE_OVERRIDE_CONFLICT")
+
+    def fresh_core_tail(self) -> dict[str, str]:
+        """Read uncached at Tier 3 assembly. memory.md stays with the chat manager."""
+        tail = {}
+        for name in self._OVERRIDES:
+            path = f"core/{name}"
+            raw, _ = self.store.get_with_generation(path)
+            if raw is not None:
+                tail[name] = self.custody.open(
+                    namespace="memory", item_id=name, object_path=path, blob=raw
+                ).decode("utf-8")
+        return tail
+
+    def compile_text_upload(
+        self, *, payload: bytes | str, filename: str, media_type: str = "text/plain",
+        origin: str = "files", confirm: Callable[[SegmentedCommitOutcome], bool] | None = None,
+    ) -> MemoryPipelineTurnResult:
+        """Compile actual UTF-8 evidence through the operating agents with mandatory review."""
+        if media_type not in {"text/plain", "text/markdown", "text/csv"}:
+            raise MemoryRefused("TEXT_EXTRACTION_REQUIRED")
+        message = payload.decode("utf-8") if isinstance(payload, bytes) else payload
+        self.write_barrier.await_readable()
+        result = self.memory_agents.process_owner_message(
+            message=message, node=self, origin=origin, filename=filename, media_type=media_type,
+            reserved_branches=self.reserved_branches.reserved_pairs_for_prompt(),
+            upload=True, confirm=confirm,
+        )
+        self.write_barrier.record_direct_commit()
+        return result
+
     def process_memory_message(
         self,
         *,
@@ -252,6 +303,7 @@ class PersonalIntelligenceNode:
         filename: str = "owner_turn.txt",
         reserved_branches: tuple[tuple[str, str], ...] | None = None,
         confirm: Callable[[SegmentedCommitOutcome], bool] | None = None,
+        review_mode: bool = False,
     ) -> MemoryPipelineTurnResult:
         """Execute the full 4-stage operating Memory Agent pipeline on an owner message."""
         self.write_barrier.await_readable()
@@ -267,6 +319,7 @@ class PersonalIntelligenceNode:
             origin=origin,
             filename=filename,
             reserved_branches=effective_reserved,
+            review_mode=review_mode,
             confirm=confirm,
         )
         self.write_barrier.record_direct_commit()

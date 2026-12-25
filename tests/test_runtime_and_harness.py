@@ -36,6 +36,7 @@ def test_loopback_only_endpoint_blocks_spoofed_and_cloud_hosts() -> None:
 def test_layer1_conformance_and_cli_roundtrip(tmp_path: Path) -> None:
     report = run_layer1_conformance()
     assert report["all_conformance_checks_passed"] is True
+    assert report["gates_passed"] == report["gates_total"] == 20
     assert all(report["checks"].values())
     assert report["telemetry"]["leaderboard_eligible"] is False
     mem_budget = report["telemetry"]["track_a_memory_budget"]
@@ -119,6 +120,16 @@ def test_layer2_blind_judge_valid_and_void_controls(tmp_path: Path) -> None:
     scored = score_blind_review_queue(queue_dir=queue_dir, seal_path=seal_path, verdicts=good_verdicts)
     assert scored["status"] == "VALID"
     assert scored["accuracy"] == 1.0
+
+    wrong_rule = [v.model_copy(update={"rule": "minimal-patch"}) if v.verdict == "wrong" else v
+                  for v in good_verdicts]
+    result = score_blind_review_queue(queue_dir=queue_dir, seal_path=seal_path, verdicts=wrong_rule)
+    assert any(r.startswith("negative_control_wrong_rule:") for r in result["void_reasons"])
+    with (queue_dir / "review-queue.jsonl").open("a") as stream:
+        stream.write(json.dumps(rows[0]) + "\n")
+    result = score_blind_review_queue(queue_dir=queue_dir, seal_path=seal_path, verdicts=good_verdicts)
+    assert "duplicate_row_id" in result["void_reasons"]
+    (queue_dir / "review-queue.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
 
     # Negative control: rubber-stamping everything `correct` passes negative controls -> VOID (`accuracy=None`)
     rubber_stamp = [VerdictRecord(row_id=r["row_id"], verdict="correct") for r in rows]
