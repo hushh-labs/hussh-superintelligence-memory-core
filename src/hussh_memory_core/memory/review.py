@@ -122,6 +122,11 @@ _FENCE_STOPWORDS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 
+def is_paged_memory(markdown: str) -> bool:
+    """Read document structure only, independent of the new conversation."""
+    return any(_MARKER_LINE_RE.fullmatch(line) for line in markdown.splitlines())
+
+
 def _content_lines(markdown: str | None) -> list[str]:
     """Extract non-marker, non-heading fact lines from single-document or paged `memory.md`."""
     if not markdown:

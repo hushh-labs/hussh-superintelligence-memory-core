@@ -21,6 +21,7 @@ from ..memory import (
     strip_secret_spans,
 )
 from ..memory.contracts import require_clean_value, validate_domain, validate_item_path
+from ..memory.review import is_paged_memory
 from ..pchp.scope_registry import MEMORY_WRITER
 from .contracts import (
     CHAT_MEMORY_JSON_SCHEMA,
@@ -78,6 +79,22 @@ def _has_sensitive_label(structure: PkmStructureOutput, path: str) -> bool:
     )
 
 
+def _screen_prompt(value: Any) -> Any:
+    """Screen string leaves before JSON escaping. Refuse rather than rename keys."""
+    if isinstance(value, str):
+        return strip_secret_spans(value)[0]
+    if isinstance(value, (list, tuple)):
+        return [_screen_prompt(item) for item in value]
+    if isinstance(value, dict):
+        require_clean_value(list(value))
+        return {key: _screen_prompt(item) for key, item in value.items()}
+    return value
+
+
+def _request_json(request: dict[str, Any]) -> str:
+    return json.dumps(_screen_prompt(request), sort_keys=True)
+
+
 class OperatingMemoryAgentPipeline:
     """Canonical 6-agent reference pipeline operating over `LocalModelPort` with per-agent telemetry."""
 
@@ -97,16 +114,18 @@ class OperatingMemoryAgentPipeline:
         manifest = self._manifests["agent_memory_segmentation"]
         turn = self.model.generate_json(
             system_prompt=manifest.composed_system_prompt,
-            user_prompt=json.dumps({"user_id": user_id, "message": admitted_message}, sort_keys=True),
+            user_prompt=_request_json({"user_id": user_id, "message": admitted_message}),
             schema_name="memory_segmentation",
             json_schema=SEGMENTATION_JSON_SCHEMA,
         )
         parsed = SegmentationOutput.model_validate_json(turn.content)
-        # Fail-closed secret hygiene: drop any segment containing raw credential patterns.
+        # A redaction is not a fact. Keep independently quoted safe clauses.
         safe_segments = tuple(
-            seg for seg in parsed.segments if strip_secret_spans(seg.source_text)[1] == 0
+            seg for seg in parsed.segments
+            if "[REDACTED_SECRET]" not in seg.source_text and not strip_secret_spans(seg.source_text)[1]
         )
         sanitized = parsed.model_copy(update={"segments": safe_segments})
+        require_clean_value(sanitized.model_dump(mode="json"))
         return (
             sanitized,
             AgentStageTelemetry(
@@ -137,7 +156,7 @@ class OperatingMemoryAgentPipeline:
         }
         turn = self.model.generate_json(
             system_prompt=manifest.composed_system_prompt,
-            user_prompt=json.dumps(req, sort_keys=True),
+            user_prompt=_request_json(req),
             schema_name="memory_intent",
             json_schema=INTENT_JSON_SCHEMA,
         )
@@ -171,7 +190,7 @@ class OperatingMemoryAgentPipeline:
         }
         turn = self.model.generate_json(
             system_prompt=manifest.composed_system_prompt,
-            user_prompt=json.dumps(req, sort_keys=True),
+            user_prompt=_request_json(req),
             schema_name="memory_merge",
             json_schema=MERGE_JSON_SCHEMA,
         )
@@ -212,7 +231,7 @@ class OperatingMemoryAgentPipeline:
         }
         turn = self.model.generate_json(
             system_prompt=manifest.composed_system_prompt,
-            user_prompt=json.dumps(req, sort_keys=True),
+            user_prompt=_request_json(req),
             schema_name="pkm_structure",
             json_schema=PKM_STRUCTURE_JSON_SCHEMA,
         )
@@ -237,6 +256,7 @@ class OperatingMemoryAgentPipeline:
         target_tokens: int = 2048,
         forget_requested: bool = False,
     ) -> tuple[ChatMemoryProposal, AgentStageTelemetry]:
+        current_markdown, _ = strip_secret_spans(current_markdown)
         manifest = self._manifests["agent_chat_memory_manager"]
         # Empty-memory honesty: forgetting on an empty memory has nothing to remove, so return
         # cleanly (`already_empty=True`) instead of calling the model or failing as an unsafe edit.
@@ -253,13 +273,14 @@ class OperatingMemoryAgentPipeline:
                 ),
             )
         req = {
+            "format": "v2" if is_paged_memory(current_markdown) else "plain",
             "current_markdown": current_markdown,
             "new_messages": new_messages,
             "target_tokens": target_tokens,
         }
         turn = self.model.generate_json(
             system_prompt=manifest.composed_system_prompt,
-            user_prompt=json.dumps(req, sort_keys=True),
+            user_prompt=_request_json(req),
             schema_name="chat_memory_manager",
             json_schema=CHAT_MEMORY_JSON_SCHEMA,
         )
@@ -296,11 +317,12 @@ class OperatingMemoryAgentPipeline:
         }
         turn = self.model.generate_json(
             system_prompt=manifest.composed_system_prompt,
-            user_prompt=json.dumps(req, sort_keys=True),
+            user_prompt=_request_json(req),
             schema_name="chat_stm",
             json_schema=CHAT_STM_JSON_SCHEMA,
         )
         parsed = ShortTermSummary.model_validate_json(turn.content)
+        require_clean_value(parsed.model_dump(mode="json"))
         if parsed.cutoff != cutoff:
             raise MemoryRefused(
                 "STM_CUTOFF_MISMATCH",
@@ -339,7 +361,9 @@ class OperatingMemoryAgentPipeline:
         t_commit_total_ms = 0.0
 
         admit_chat_message(message, max_chars=CHAT_MESSAGE_MAX_CHARS)
-        # Persist raw inbound utterance as an encrypted blob for immutable provenance
+        # Preserve the screened source. Never retain a known credential in provenance.
+        message, _ = strip_secret_spans(message)
+        require_clean_value([filename, media_type, origin])
         t_c0 = time.perf_counter()
         raw_blob = node.blobs.put_blob(
             origin=origin,
