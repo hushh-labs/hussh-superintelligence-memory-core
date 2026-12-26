@@ -43,7 +43,7 @@ sequenceDiagram
 ## 2. Fail-Closed Scopes, Reserved PKM Branches, and Privacy Guarantees
 
 1. **Unregistered Scopes Fail Closed to Tier 4:** Any requested scope absent from the explicit scope registry automatically resolves to Tier 4 (`CONSENT_REQUIRED`, never auto-disclosed).
-2. **Non-Externalizable Local-Only Domains:** Sensitive domains (`one_todos`, `secrets`, `wallet`, `identity`, `kyc_connector`, `kyc_workflow`, `financial`, `consent`, `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `runtime_secrets`, `device_intent`) are blocked at the scope boundary so sensitive trees remain strictly on-device.
+2. **Non-Externalizable Local-Only Domains:** Sensitive domains (`one_todos`, `secrets`, `wallet`, `identity`, `kyc`, `kyc_connector`, `kyc_workflow`, `financial`, `consent`, `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `runtime_secrets`, `device_intent`) are blocked at the scope boundary so sensitive trees remain strictly on-device.
 3. **Reserved PKM Branch Ownership (`ReservedBranchRegistry`, `v1`):** Feature-owned PKM branches (including `identity._private_agent_preferences` owned by `one_agent_display_name`, `wallet.*` owned by explicit wallet writers including `messages_wallet_add` and `messages_wallet_allow_sharing`, `wallet.artwork`, `financial.*` excluding `agent_memory`, `secrets.*`, `runtime_secrets.*`, `source_library.*`, and `one_wiki.*`) are enforced fail-closed (`PKM_RESERVED_BRANCH_WRITER_FORBIDDEN` for unauthorized or `memory_agent` writers; `PKM_WRITER_UNKNOWN` for uncatalogued writers). The catalog can suggest an eligible sibling. The host must authorize any new target separately.
 4. **Pairwise Subject Pseudonyms:** Each counterparty receives a distinct length-prefixed HMAC pseudonym (`pairwise_subject_ref`) derived from `(<len>:<requester_id>:<owner_id>)`, preventing two external services from correlating the same person across separate grants.
 5. **Idempotent retries.** The Door checks the live grant and requested scopes on every read. An unchanged request with the same thread, eligible sources, revisions and idempotency key reuses its sealed response without a duplicate receipt. A changed view requires a fresh request key after authorization.
@@ -68,23 +68,37 @@ When a smartphone or **gVisor Private Pod** keeps consent gating locally but off
 ```mermaid
 sequenceDiagram
   accTitle: Track B Sealed Puppy Relay phone-or-pod-to-computer X25519 inference sequence
-  accDescr: The owner smartphone or gVisor Private Pod establishes ephemeral X25519 plus HKDF-SHA256 keys bound to the current incarnation epoch with the owner trusted computer, seals an inference.request frame with canonical session AAD and monotonic nonces, executes local LM Studio inference, and returns a sealed inference.response frame while refusing any device-originated inference.request with close code 1008.
+  accDescr: The owner smartphone or gVisor Private Pod establishes an X25519 plus HKDF-SHA256 session key with the owner trusted computer, seals an inference.request frame with canonical session AAD and monotonic nonces, executes local LM Studio inference, and returns sealed inference.delta, inference.result and inference.done frames while refusing any device-originated inference.request with close code 1008.
 
   participant Pod as Phone / Private Pod (p2d)
   participant Relay as Puppy Relay (X25519 · Epoch)
   participant Dev as Trusted Computer (d2p)
 
-  Pod->>Dev: Ephemeral X25519 -> HKDF session keys + incarnation epoch
-  Pod->>Relay: seal_frame("inference.request", epoch=E, seq=1)
+  Pod->>Dev: X25519 + HKDF session key and incarnation epoch
+  Pod->>Relay: inference.request (seq=1)
   Relay->>Dev: open_frame -> verify AAD + epoch -> local LM Studio
-  Dev->>Relay: seal_frame("inference.response", epoch=E, seq=1)
-  Relay->>Pod: open_frame -> verify AAD + epoch -> cited reply
+  Dev->>Relay: inference.delta (seq=1)
+  Dev->>Relay: inference.result (seq=2)
+  Dev->>Relay: inference.done (seq=3)
+  Relay->>Pod: open_frame verifies AAD and epoch for each reply
   Dev--xPod: Any device inference.request -> hard close 1008
 ```
 
+### Select the frame profile
+
+For the Private Pod and Hermes, construct `PuppyRelayEndpoint` with `profile="pod-hermes"` on the core side. Select the profile locally before exchanging frames. It adds no wire field. After the plain `relay.ready` handshake, both sealing and opening enforce this table.
+
+| Direction | Sealed inner types |
+| :--- | :--- |
+| Pod to device (`p2d`) | `inference.request`, `inference.cancel` |
+| Device to Pod (`d2p`) | `inference.delta`, `inference.result`, `inference.done`, `inference.error`, `relay.heartbeat`, `relay.status`, `model.catalog` |
+
+Each direction starts at 1 and advances by exactly one per accepted frame, including control traffic. A refusal leaves counters unchanged. The host handles request correlation by `requestId`, payload validation, stream completion and socket closure. The default `local` profile keeps the standalone agent loop's `inference.response` and local probes. The Pod/Hermes profile rejects these without translation or fallback.
+
 ### Wire-Level Security Properties
 
-- **Ephemeral Forward Secrecy:** Ephemeral `X25519` key agreement stretched via `HKDF-SHA256` (`hussh/puppy-envelope/aes256gcm/v1`).
-- **Incarnation-Epoch Binding:** Every sealed frame authenticates `{v, ownerId, deviceId, sessionId, epoch, seq, dir, innerType}` as canonical AAD with deterministic `dir || 0x000000 || seq` nonces. When a gVisor Private Pod restarts or rotates its lease, the incarnation `epoch` increments (`rotate_incarnation_epoch`); any frame bound to a prior incarnation epoch fails closed immediately (`RELAY_INCARNATION_EPOCH_MISMATCH`, WebSocket close code `1008`), and replayed or out-of-order sequences fail closed (`RELAY_REPLAY_DETECTED`).
+- **Session key:** The Pod uses its identity key and a fresh device ephemeral key. Local pairing uses two ephemeral keys. Both derive the frame key via `X25519` and `HKDF-SHA256` (`hussh/puppy-envelope/aes256gcm/v1`).
+- Canonical AAD binds `v, hushhId, deviceId, sessionId, epoch, seq, dir, innerType` as sorted compact UTF-8 JSON. A peer rebuilds private bindings locally. A foreign binding or stale incarnation fails authentication with code 1008. Advance the epoch without resetting counters under the same key. Each direction accepts only the next positive sequence below 2^63.
 - **Hard `1008` Device-Role Refusal on `inference.request`:** Only the requester role (`phone` / `pod`, direction `p2d`) may originate `inference.request` frames. A trusted computer/device (`computer` / `device`, direction `d2p`) answers and never asks: any `inference.request` emitted or injected by the device role fails closed immediately with `RELAY_DIRECTION_VIOLATION`, WebSocket close code **`1008`** (`WS_CLOSE_POLICY_VIOLATION`), and reason `"a device answers, it does not ask"`.
-- **Pod Wire-Interop Note (`hussh One` `26.12.10`):** The standalone reference library uses `ownerId` inside the 8-field AAD object for host neutrality. When connecting directly to a live `hussh One` Private Pod (`pod_puppy_relay.py` / `puppy_envelope.py`), the pod binds that field as `hushhId`, enforces a `180s` device silence deadline, and applies strict tri-state validation on declared device capabilities (absent `None` vs. valid list vs. malformed close).
+- The flat v1 wire object contains only `type=sealed`, `v`, `dir`, `seq`, `innerType` and base64 `ciphertext`. The authenticated body contains matching `type`. The Python API returns it separately. Upgrade peers together on a fresh session. Nested `aad`, `ownerId` and mixed profiles are rejected.
+- The host calls `valid_capabilities` at hello. Absence yields `None`, a list yields filtered names (possibly empty), and invalid containers raise a policy error (1008). Schedule `check_device_silence()` while idle. A requester raises 1001 after 180 seconds without an authenticated device frame. The transport owns the actual close.

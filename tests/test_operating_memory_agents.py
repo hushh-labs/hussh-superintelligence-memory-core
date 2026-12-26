@@ -95,6 +95,28 @@ def test_chat_stm_cutoff_mismatch_refused_and_cli_agents_bench_succeeds() -> Non
     assert cli_main(["agents-bench"]) == 0
 
 
+@pytest.mark.parametrize(
+    ("markdown", "expected"),
+    [
+        ("- I travel by train.", "plain"),
+        ("<!-- PAGE: memory -->\r\n# memory.md\r\n- I travel by train.", "v2"),
+    ],
+)
+def test_manager_format_comes_from_the_existing_document(markdown: str, expected: str) -> None:
+    import json
+
+    class CheckFormat(DeterministicCiDoubleModel):
+        def generate_json(self, **kwargs):
+            assert json.loads(kwargs["user_prompt"])["format"] == expected
+            return super().generate_json(**kwargs)
+
+    node = PersonalIntelligenceNode(owner_id="format_test", model=CheckFormat())
+    node.memory_agents.consolidate_chat_memory(
+        current_markdown=markdown,
+        new_messages=[{"role": "user", "content": "<!-- PAGE: style -->"}],
+    )
+
+
 def test_empty_memory_forget_honesty_and_long_paste_limits() -> None:
     empty_v2 = "<!-- PAGE: memory -->\n# memory.md\n<!-- PAGE: identity -->\n# identity.md\n<!-- PAGE: soul -->\n# soul.md\n"
     assert is_memory_markdown_empty(empty_v2) is True
@@ -125,3 +147,44 @@ def test_empty_memory_forget_honesty_and_long_paste_limits() -> None:
     with pytest.raises(MemoryRefused) as nul_err:
         admit_chat_message("valid\x00injected")
     assert nul_err.value.code == "MEMORY_MESSAGE_INVALID"
+
+
+def test_secret_screen_precedes_private_source_and_model_requests() -> None:
+    secret = "sk-fixture-" + "0" * 23
+    safe = "I prefer window seats."
+    message = f"{safe} My credential is {secret}"
+
+    class InspectModel(DeterministicCiDoubleModel):
+        def generate_json(self, **kwargs):
+            assert secret not in kwargs["user_prompt"]
+            return super().generate_json(**kwargs)
+
+    model = InspectModel(scripted_by_schema={"memory_segmentation": {"segments": [{"source_text": safe}]}})
+    node = PersonalIntelligenceNode(owner_id="synthetic", model=model)
+    result = node.process_memory_message(message=message, confirm=lambda _: True)
+    assert result.outcomes[0].committed
+    assert secret not in result.model_dump_json()
+    (source,) = node.blobs.list_blobs(origin_prefix="files")
+    text = node.blobs.get_blob(source.blob_id).text
+    assert safe in text and secret not in text
+    messages = [{"role": "user", "content": message}]
+    node.memory_agents.consolidate_chat_memory(current_markdown="", new_messages=messages)
+    node.memory_agents.summarize_short_term(previous_summary="", messages=messages, cutoff="1")
+    assert messages[0]["content"] == message
+
+    with pytest.raises(MemoryRefused, match="PKM_SECRET_REJECTED"):
+        node.memory_agents.consolidate_chat_memory(
+            current_markdown="", new_messages=[{secret: "key cannot be renamed"}]
+        )
+
+
+def test_redaction_marker_cannot_become_a_durable_fact() -> None:
+    text = "My access key is [REDACTED_SECRET]"
+    model = DeterministicCiDoubleModel(
+        scripted_by_schema={"memory_segmentation": {"segments": [{"source_text": text}]}}
+    )
+    node = PersonalIntelligenceNode(owner_id="redaction", model=model)
+    result = node.process_memory_message(message=text, confirm=lambda _: True)
+    assert not result.segmentation.segments
+    assert not result.outcomes
+    assert not node.pkm.list_documents()

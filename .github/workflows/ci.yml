@@ -70,7 +70,7 @@ jobs:
       - name: Run unit and security negative-control tests
         run: pytest -v
 
-      - name: Run Layer-1 16-Gate Conformance, Operating Agents Bench & CLI Inspector round-trip
+      - name: Run Layer-1 20-Gate Conformance, Operating Agents Bench & CLI Inspector round-trip
         run: |
           hussh-memory conformance
           hussh-memory agents-bench

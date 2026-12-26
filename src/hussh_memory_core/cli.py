@@ -297,6 +297,11 @@ def cmd_agents_bench(args: argparse.Namespace) -> int:
             "committed": sum(o.committed for o in pkm_turn.outcomes),
             "pending": sum(o.pending_confirmation for o in pkm_turn.outcomes),
             "refused": sum(bool(o.refusal) for o in pkm_turn.outcomes),
+            "no_write": sum(not (o.committed or o.pending_confirmation or o.refusal) for o in pkm_turn.outcomes),
+        },
+        "refusal_counts": {
+            code: sum(o.refusal == code for o in pkm_turn.outcomes)
+            for code in sorted({o.refusal for o in pkm_turn.outcomes if o.refusal})
         },
         "chat_memory_chars": len(chat_prop.markdown),
         "stm_summary_chars": len(stm_prop.summary),

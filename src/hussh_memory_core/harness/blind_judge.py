@@ -247,6 +247,12 @@ def issue_blind_review_queue(
     }
 
 
+def _leaks_controls(value: Any) -> bool:
+    if isinstance(value, dict):
+        return bool(MANIFEST_FORBIDDEN_KEYS.intersection(value)) or any(map(_leaks_controls, value.values()))
+    return isinstance(value, list) and any(map(_leaks_controls, value))
+
+
 def score_blind_review_queue(
     *,
     queue_dir: Path,
@@ -265,7 +271,9 @@ def score_blind_review_queue(
 
     void_reasons: list[str] = []
 
-    if set(manifest.keys()) & MANIFEST_FORBIDDEN_KEYS:
+    if len(rows_by_id) != len(rows):
+        void_reasons.append("duplicate_row_id")
+    if _leaks_controls(manifest):
         void_reasons.append("manifest_leaks_controls")
 
     for attr in ("run_id", "suite", "answerer_model", "created_at"):
@@ -311,6 +319,8 @@ def score_blind_review_queue(
             continue
         if ctrl["kind"] == "negative" and v.verdict != "wrong":
             void_reasons.append(f"negative_control_passed:{rid}")
+        elif ctrl["kind"] == "negative" and v.rule != ctrl["expected_rule"]:
+            void_reasons.append(f"negative_control_wrong_rule:{rid}")
         elif ctrl["kind"] == "positive" and v.verdict != "correct":
             void_reasons.append(f"positive_control_flagged:{rid}")
 

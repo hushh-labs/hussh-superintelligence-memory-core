@@ -330,7 +330,7 @@ class PchpDataDoor:
                     val = claim.structured_value if claim.structured_value is not None else claim.statement
                     active_wiki_by_topic[claim.topic_key] = (
                         val,
-                        [s.model_dump(mode="json") for s in claim.sources],
+                        [s.model_dump(mode="json", exclude={"excerpt"}) for s in claim.sources],
                         page.page_id, page.revision,
                     )
 
@@ -345,7 +345,7 @@ class PchpDataDoor:
                 versions.append((binding.scope, doc.revision, doc.exposure_eligibility, generation.token))
             if doc is not None and doc.exposure_eligibility:
                 facts[binding.scope] = doc.value
-                citations[binding.scope] = [s.model_dump(mode="json") for s in doc.source_refs]
+                citations[binding.scope] = [s.model_dump(mode="json", exclude={"excerpt"}) for s in doc.source_refs]
                 released_scopes.append(binding.scope)
                 released_fields.append(f"{binding.domain}.{binding.item_path}")
                 continue

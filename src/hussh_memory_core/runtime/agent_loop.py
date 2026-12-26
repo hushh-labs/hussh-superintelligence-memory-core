@@ -30,7 +30,9 @@ from ..memory import (
     WikiSourceRef,
     mint_prefixed_id,
 )
-from ..memory.contracts import require_clean_value
+from ..memory.contracts import WIKI_RETRIEVED_MAX_CHARS, MemoryRefused, require_clean_value
+from ..memory.core_files import CoreChange, CoreProposal, EncryptedCoreFiles
+from ..memory.review import admit_chat_message
 from ..pchp import (
     PchpDataDoor,
     PuppyRelayEndpoint,
@@ -194,6 +196,24 @@ class TrustedComputerRelayWorker:
         )
 
 
+@dataclass(frozen=True)
+class CoreCapture:
+    """Host-only review result. Never include proposal text in model telemetry."""
+
+    proposal: CoreProposal
+    committed: bool
+    t_model_ms: float
+    t_commit_ms: float
+
+    @property
+    def changes(self) -> tuple[CoreChange, ...]:
+        return self.proposal.changes
+
+    @property
+    def pending_confirmation(self) -> bool:
+        return bool(self.changes) and not self.committed
+
+
 class PersonalIntelligenceNode:
     """Single-owner personal intelligence kernel uniting encrypted Memory, PCHP Data Door, and Runtime."""
 
@@ -215,6 +235,7 @@ class PersonalIntelligenceNode:
         self.pkm = EncryptedPkmStore(custody=self.custody, store=self.store, registry=self.reserved_branches)
         self.pkm.attach_wiki_invalidation(self.wiki)
         self.deletion_fence = EncryptedDeletionFenceStore(custody=self.custody, store=self.store)
+        self.core_files = EncryptedCoreFiles(custody=self.custody, store=self.store)
         self.write_barrier = MemoryWriteBarrier()
         self.data_door = PchpDataDoor(custody=self.custody, wiki=self.wiki, pkm=self.pkm)
         self.maintenance = WikiMaintenanceRunner(
@@ -241,7 +262,120 @@ class PersonalIntelligenceNode:
     def filter_chat_memory_recall(self, statements: list[str] | tuple[str, ...]) -> list[str]:
         """Settle pending changes before filtering candidates against the durable fence."""
         self.write_barrier.await_readable()
-        return self.deletion_fence.hydrate(force=True).filter_recalled_statements(statements)
+        restated = self.wiki.restated_messages()
+        # Several old messages can now be one fact. Replay it once.
+        statements = list(dict.fromkeys(restated.get(s, s) for s in statements)) if restated else statements
+        allowed = self.deletion_fence.hydrate(force=True).filter_recalled_statements(statements)
+        return self.core_files.fence().filter_recalled_statements(allowed)
+
+    def recall_owner_facts(
+        self, query: str = "", *, verify_owner: Callable[[str], bool]
+    ) -> list[dict[str, Any]]:
+        """Read the owner's own current facts, private ones included.
+
+        The host proves on every call that this owner is present. The answer is for that
+        owner only: never put it in the Wiki, a shared digest, a data door reply or a log.
+        """
+        self.write_barrier.await_readable()
+        if verify_owner(self.custody.owner_id) is not True:
+            raise MemoryRefused("OWNER_RECALL_DENIED")
+        found: list[dict[str, Any]] = []
+        budget = WIKI_RETRIEVED_MAX_CHARS
+        for doc in self.pkm.recall_current(query):
+            entry = {"domain": doc.domain, "item_path": doc.item_path, "value": doc.value,
+                     "private": doc.local_only, "updated_at": doc.updated_at}
+            size = len(json.dumps(entry, ensure_ascii=False))
+            if size <= budget:
+                found.append(entry)
+                budget -= size
+        return found
+
+    def edit_core_override(
+        self, name: str, content: str, *, confirm: Callable[[str, str, str], bool]
+    ) -> None:
+        self.write_barrier.await_settled()
+        self.core_files.edit_override(name, content, confirm=confirm)
+        self.write_barrier.record_direct_commit()
+
+    def fresh_core_tail(self) -> dict[str, str]:
+        """Tier 3 reads the three overrides. memory.md remains manager-owned."""
+        self.write_barrier.await_readable()
+        return self.core_files.tail()
+
+    def capture_core_files(self, *, message: str, ask_before_save: bool = True) -> CoreCapture:
+        """Only a trusted host can opt into additive, private memory.md capture."""
+        return self._capture_core(message, ask_before_save=ask_before_save, upload=False)
+
+    def capture_core_file_upload(
+        self, *, payload: bytes | str, media_type: str = "text/plain", ask_before_save: bool = True
+    ) -> CoreCapture:
+        """Use the same manager for a personal note. A file cannot authorize a deletion."""
+        text = self._decode_note(payload, media_type)
+        return self._capture_core(text, ask_before_save=ask_before_save, upload=True)
+
+    def _capture_core(self, text: str, *, ask_before_save: bool, upload: bool) -> CoreCapture:
+        admit_chat_message(text)
+        self.write_barrier.await_readable()
+        snapshot = self.core_files.snapshot()
+        message = {"role": "user", "content": text}
+        if upload:
+            message["source"] = "untrusted_personal_note"
+        draft, telemetry = self.memory_agents.consolidate_chat_memory(
+            current_markdown=snapshot.markdown, new_messages=[message],
+        )
+        proposal = self.core_files.propose(snapshot, draft.markdown)
+        committed = False
+        commit_ms = 0.0
+        # The host can only auto-add lines to private memory. Mixed edits are
+        # reviewed as one unit. No content, model label or file can opt in.
+        additive = True
+        for edit in proposal.changes:
+            if edit.name != "memory.md":
+                additive = False
+                continue
+            lines = iter(edit.after.splitlines())
+            if not all(line in lines for line in edit.before.splitlines() if line.strip()):
+                if upload:
+                    raise MemoryRefused("CORE_UPLOAD_DELETE_FORBIDDEN")
+                additive = False
+            if self.filter_chat_memory_recall([edit.after]) != [edit.after]:
+                additive = False
+        if proposal.changes and ask_before_save is False and additive:
+            started = time.perf_counter()
+            committed = self.core_files.apply(proposal, confirm=lambda edit: edit.name == "memory.md")
+            commit_ms = (time.perf_counter() - started) * 1000
+            if committed:
+                self.write_barrier.record_direct_commit()
+        return CoreCapture(proposal, committed, telemetry.t_model_ms, commit_ms)
+
+    def apply_core_files(self, capture: CoreCapture, *, confirm: Callable[[CoreChange], bool]) -> bool:
+        """Apply all reviewed changes in a single generation or none of them."""
+        self.write_barrier.await_settled()
+        changed = self.core_files.apply(capture.proposal, confirm=confirm)
+        if changed:
+            self.write_barrier.record_direct_commit()
+        return changed
+
+    @staticmethod
+    def _decode_note(payload: bytes | str, media_type: str) -> str:
+        if media_type not in {"text/plain", "text/markdown", "text/csv"}:
+            raise MemoryRefused("TEXT_EXTRACTION_REQUIRED")
+        return payload.decode("utf-8") if isinstance(payload, bytes) else payload
+
+    def compile_text_upload(
+        self, *, payload: bytes | str, filename: str, media_type: str = "text/plain",
+        origin: str = "files", confirm: Callable[[SegmentedCommitOutcome], bool] | None = None,
+    ) -> MemoryPipelineTurnResult:
+        """Compile actual UTF-8 evidence through the operating agents with mandatory review."""
+        message = self._decode_note(payload, media_type)
+        self.write_barrier.await_readable()
+        result = self.memory_agents.process_owner_message(
+            message=message, node=self, origin=origin, filename=filename, media_type=media_type,
+            reserved_branches=self.reserved_branches.reserved_pairs_for_prompt(),
+            upload=True, confirm=confirm,
+        )
+        self.write_barrier.record_direct_commit()
+        return result
 
     def process_memory_message(
         self,
@@ -252,6 +386,7 @@ class PersonalIntelligenceNode:
         filename: str = "owner_turn.txt",
         reserved_branches: tuple[tuple[str, str], ...] | None = None,
         confirm: Callable[[SegmentedCommitOutcome], bool] | None = None,
+        review_mode: bool = False,
     ) -> MemoryPipelineTurnResult:
         """Execute the full 4-stage operating Memory Agent pipeline on an owner message."""
         self.write_barrier.await_readable()
@@ -267,6 +402,7 @@ class PersonalIntelligenceNode:
             origin=origin,
             filename=filename,
             reserved_branches=effective_reserved,
+            review_mode=review_mode,
             confirm=confirm,
         )
         self.write_barrier.record_direct_commit()

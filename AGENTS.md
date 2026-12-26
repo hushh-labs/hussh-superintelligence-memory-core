@@ -9,7 +9,7 @@ Build around that Personal Information Agent identity: owner loyalty, explicit c
 
 ## 1. Mission and Bacterial Software Posture
 
-This repository is the focused, self-contained (`Apache-2.0`) reference foundation for **On-Device Personal Superintelligence** centered strictly on the **6 Operating Memory Agents**, **Encrypted Memory Core**, **PCHP Information Door**, **Sealed Puppy Relay**, and **Two-Layer 16-Gate Evaluation Harness**. It complements our flagship Personal Information Agent monorepo at [hushh-labs/hushh-research](https://github.com/hushh-labs/hushh-research) (`hussh One`), [hussh.si](https://www.hussh.si), and [wiki.hussh.si](https://wiki.hussh.si).
+This repository is the focused, self-contained (`Apache-2.0`) reference foundation for **On-Device Personal Superintelligence** centered strictly on the **6 Operating Memory Agents**, **Encrypted Memory Core**, **PCHP Information Door**, **Sealed Puppy Relay**, and **Two-Layer 20-Gate Evaluation Harness**. It complements our flagship Personal Information Agent monorepo at [hushh-labs/hushh-research](https://github.com/hushh-labs/hushh-research) (`hussh One`), [hussh.si](https://www.hussh.si), and [wiki.hussh.si](https://wiki.hussh.si).
 
 Never introduce generic chatbot or assistant framing, web UI scaffolding, HTTP server frameworks, cloud databases, external vector-DB daemons, cloud KMS/OAuth SDKs, monorepo web/voice/cloud subagents, or vendor-specific agent directories (`.claude`, `.codex`, `.qwen`).
 
@@ -26,11 +26,11 @@ Never introduce generic chatbot or assistant framing, web UI scaffolding, HTTP s
 3. **Loopback-Only Inference, 4 Core Files Harmony, and Sealed Puppy Relay (`src/hussh_memory_core/runtime/`, `pchp/puppy_relay.py`):**
    - `assert_loopback_endpoint` enforces parsed loopback hostnames (`127.0.0.1`, `localhost`, `::1`). Zero cloud vendor calls are permitted.
    - Align host Core Files boundaries with `hussh One` (`26.12.10`): `soul.md`, `identity.md`, and `style.md` are confirmation-gated editable overrides (capped at `32,000` characters, secret-screened, loaded in the fresh Tier 3 tail with immediate invalidation on edit), while `memory.md` is curated through `agent_chat_memory_manager` behind the durable hash-only deletion fence.
-   - Track B uses `PuppyRelayEndpoint` (`X25519 + HKDF-SHA256 + AES-256-GCM`) with monotonic anti-replay counters and refuses `inference.request` frames originating from the computer role (`1008`). Note that the standalone library binds the owner field as `ownerId` in canonical AAD, whereas `hussh One` Private Pods (`puppy_envelope.py`) bind that field as `hushhId` and enforce a `180s` device silence deadline plus strict tri-state capability validation.
+   - Track B uses `PuppyRelayEndpoint` (`X25519 + HKDF-SHA256 + AES-256-GCM`) with monotonic anti-replay counters and refuses `inference.request` frames originating from the computer role (`1008`). Bind the owner as `hushhId` in the flat Private Pod profile. Keep the 180s device deadline and tri-state capabilities.
 4. **Semantic Boundary and Honest Evaluation (`src/hussh_memory_core/harness/`):**
    - Never replace model semantic reasoning with regex, keyword heuristics, or hardcoded answers.
    - Report per-agent `t_model_ms` and `t_commit_ms` separately; never sum them.
-   - Preserve the Track A smartphone budget contract (`<= 3.5 GB` Peak RSS hard ceiling, `<= 3.0 GB` sustained efficiency target) and all 16 Layer-1 conformance gates.
+   - Preserve the Track A smartphone budget contract (`<= 3.5 GB` Peak RSS hard ceiling, `<= 3.0 GB` sustained efficiency target) and all 20 Layer-1 conformance gates.
    - `DeterministicCiDoubleModel` is strictly for `< 5s` CI checks (`leaderboard_eligible = False`).
 
 ### Open Innovation Zone
@@ -45,7 +45,7 @@ Delegate independent verification evidence to the five repo-scoped read-only lan
 
 - `memory_core_architect` (6 operating memory agents, custody, blobs, Wiki supersession, `WikiMaintenanceRunner`, PKM CAS)
 - `pchp_security_auditor` (PCHP Information Door, scope tiers, transparency log, Sealed Puppy Relay)
-- `harness_conformance_auditor` (16-gate conformance, Track A `3.5 GB` / `3.0 GB` telemetry, Semantic Boundary)
+- `harness_conformance_auditor` (20-gate conformance, Track A `3.5 GB` / `3.0 GB` telemetry, Semantic Boundary)
 - `local_model_judge` (Isolated blind review-queue grading with zero access to shuffle seed or `.seal.json`)
 - `documentation_architect` (2x Retina brand assets, `information`-not-`data` vocabulary, pure GFM, zero em/en dashes)
 

@@ -8,9 +8,10 @@ import json
 import re
 import unicodedata
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from itertools import chain
 from typing import Any, Callable, Literal
 
 from ..custody import CustodyRefused, OwnerKeyCustody
@@ -122,6 +123,11 @@ _FENCE_STOPWORDS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 
+def is_paged_memory(markdown: str) -> bool:
+    """Read document structure only, independent of the new conversation."""
+    return any(_MARKER_LINE_RE.fullmatch(line) for line in markdown.splitlines())
+
+
 def _content_lines(markdown: str | None) -> list[str]:
     """Extract non-marker, non-heading fact lines from single-document or paged `memory.md`."""
     if not markdown:
@@ -196,6 +202,11 @@ def _hash_token(owner_id: str, token: str) -> str:
     return hashlib.sha256(f"{owner_id}:{token}".encode("utf-8")).hexdigest()[:16]
 
 
+def _whole_text(text: str) -> str:
+    """One token for a complete message. The spaces keep it apart from any single word."""
+    return f" {' '.join(_tokens(text))} "
+
+
 def _hash_tokens(owner_id: str, tokens: set[str] | list[str]) -> set[str]:
     return {_hash_token(owner_id, tok) for tok in tokens}
 
@@ -246,14 +257,20 @@ class MemoryDeletionFence:
     owner_id: str
     epoch: int = 0
     entries: tuple[DeletionFenceEntry, ...] = ()
+    # Exact source tombstones must outlive both the active Wiki rewrite and
+    # the rolling window of approximate Markdown fingerprints.
+    retired_sources: frozenset[str] = frozenset()
 
     def matches_text(self, text: str) -> bool:
         """Return True when `text` carries a deleted fact suppressed by this fence."""
+        if self.retired_sources and _hash_token(self.owner_id, text) in self.retired_sources:
+            return True
         if not text or not self.entries:
             return False
         text_hashes = _hash_tokens(self.owner_id, _extract_all_tokens(text))
         if not text_hashes:
             return False
+        text_hashes.add(_hash_token(self.owner_id, _whole_text(text)))
         for entry in self.entries:
             # A shared label cannot substitute for its deleted value.
             if entry.value_hashes:
@@ -275,12 +292,18 @@ class MemoryDeletionFence:
             "owner_id": self.owner_id,
             "deletion_epoch": self.epoch,
             "deletion_fence": [entry.to_record() for entry in self.entries],
+            "retired_sources": sorted(self.retired_sources),
         }
 
     @classmethod
     def from_record(cls, raw: dict[str, Any], *, owner_id: str) -> MemoryDeletionFence:
         if raw.get("owner_id") != owner_id:
             raise MemoryRefused("MEMORY_FENCE_OWNER_MISMATCH", "Deletion fence bound to another owner")
+        retired = raw.get("retired_sources", [])
+        if not isinstance(retired, list) or not all(
+            isinstance(item, str) and re.fullmatch(r"[0-9a-f]{16}", item) for item in retired
+        ):
+            raise MemoryRefused("MEMORY_FENCE_INVALID")
         raw_epoch = raw.get("deletion_epoch")
         epoch = (
             raw_epoch
@@ -297,6 +320,7 @@ class MemoryDeletionFence:
         return cls(
             owner_id=owner_id,
             epoch=epoch,
+            retired_sources=frozenset(retired),
             entries=tuple(entries[-MAX_DELETION_FENCE_ENTRIES:]),
         )
 
@@ -354,9 +378,8 @@ def compute_next_deletion_fence(
 
     cleared_non_empty = next_markdown is None and bool(prev_lines)
     if not removed_lines and not cleared_non_empty:
-        return MemoryDeletionFence(
-            owner_id=owner_id,
-            epoch=prev_fence.epoch,
+        return replace(
+            prev_fence,
             entries=tuple(retained[-MAX_DELETION_FENCE_ENTRIES:]),
         )
 
@@ -386,8 +409,8 @@ def compute_next_deletion_fence(
             )
         )
 
-    return MemoryDeletionFence(
-        owner_id=owner_id,
+    return replace(
+        prev_fence,
         epoch=next_epoch,
         entries=tuple(new_entries[-MAX_DELETION_FENCE_ENTRIES:]),
     )
@@ -434,6 +457,26 @@ class EncryptedDeletionFenceStore:
         )
         return fence, ver
 
+    def record_request(
+        self, *messages: str, retired_sources: Iterable[str] = (),
+    ) -> MemoryDeletionFence:
+        """Keep a completed forget request out of replay. It names what was forgotten."""
+        current, expected = self._read_versioned()
+        added = tuple(
+            DeletionFenceEntry(
+                epoch=current.epoch + 1, token_hashes=(),
+                value_hashes=(_hash_token(self.custody.owner_id, _whole_text(message)),),
+            )
+            for message in dict.fromkeys(messages)
+        )
+        entries = (*current.entries, *added)[-MAX_DELETION_FENCE_ENTRIES:]
+        retired = current.retired_sources.union(
+            _hash_token(current.owner_id, text) for text in chain(messages, retired_sources) if text
+        )
+        return self._persist(
+            replace(current, epoch=current.epoch + 1, entries=entries, retired_sources=retired), expected
+        )
+
     def record_transition(
         self,
         *,
@@ -448,6 +491,9 @@ class EncryptedDeletionFenceStore:
             previous_markdown=previous_markdown,
             next_markdown=next_markdown,
         )
+        return self._persist(updated, expected)
+
+    def _persist(self, updated: MemoryDeletionFence, expected: ObjectVersion) -> MemoryDeletionFence:
         sealed = self.custody.seal(
             namespace="memory",
             item_id=self.FENCE_ITEM_ID,

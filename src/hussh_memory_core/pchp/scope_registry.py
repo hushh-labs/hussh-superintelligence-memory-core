@@ -317,6 +317,15 @@ DEFAULT_RESERVED_BRANCH_RULES: tuple[ReservedBranchRule, ...] = (
         send_to_model="label_only",
     ),
     ReservedBranchRule(
+        domain="kyc",
+        branch_prefix=WILDCARD_BRANCH,
+        owner_feature="kyc",
+        writer_ids=frozenset(),
+        agent_memory_sibling=None,
+        shareable="never",
+        send_to_model="never",
+    ),
+    ReservedBranchRule(
         domain="kyc_connector",
         branch_prefix=WILDCARD_BRANCH,
         owner_feature="kyc",

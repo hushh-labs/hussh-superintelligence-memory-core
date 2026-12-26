@@ -76,7 +76,7 @@ def _commit_synthetic_capture(
 
 
 def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any]:
-    """Execute all 16 core architectural & security gates and measure `T_model` vs `T_commit` separately."""
+    """Execute all 20 core architectural & security gates and measure `T_model` vs `T_commit` separately."""
     active_model: LocalModelPort = model or DeterministicCiDoubleModel()
     custody = OwnerKeyCustody(owner_id="owner_arjun_01")
     cas = InMemoryCasStore()
@@ -360,7 +360,7 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         phone_ep.open_frame(stale_reply)
     except PuppyRelayError as exc:
         epoch_mismatch_blocked = (
-            exc.code == "RELAY_INCARNATION_EPOCH_MISMATCH" and exc.ws_close_code == WS_CLOSE_POLICY_VIOLATION
+            exc.code == "RELAY_AUTH_FAILED" and exc.ws_close_code == WS_CLOSE_POLICY_VIOLATION
         )
 
     checks["track_b_puppy_relay_security"] = (
@@ -651,6 +651,89 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         and transactional_review_ok
     )
 
+    # 17-20: one continuous owner history, real store reopen between turns.
+    owner = "synthetic_lifecycle"
+    life = PersonalIntelligenceNode(owner_id=owner, model=active_model)
+    history = []
+    old = "My current employer is Amberwind Robotics."
+    new = "Correction: my current employer is Cobaltstone Labs."
+    survivor = "My bicycle is green."
+
+    def reopen():
+        return PersonalIntelligenceNode(owner_id=owner, model=active_model, custody=life.custody, store=life.store)
+
+    def turn(text):
+        nonlocal total_tokens, semantic_clean
+        result = life.process_memory_message(message=text, confirm=lambda _: True)
+        for tel in result.stage_telemetry:
+            agent_stage_timings.setdefault(tel.agent_id, []).append(tel.t_model_ms)
+            t_model_samples.append(tel.t_model_ms)
+        t_commit_samples.append(result.t_commit_ms)
+        total_tokens += result.total_tokens
+        semantic_clean &= result.semantic_boundary_clean
+        history.append({
+            "t_model_ms": result.t_model_total_ms, "t_commit_ms": result.t_commit_ms,
+            "stages": [t.agent_id for t in result.stage_telemetry],
+            "outcomes": len(result.outcomes), "committed": sum(o.committed for o in result.outcomes),
+        })
+        return result.outcomes[0] if len(result.outcomes) == 1 else None
+
+    def current(marker):
+        docs = life.pkm.list_documents()
+        hits = life.wiki.recall(marker)
+        return (
+            len(docs) == len(hits) == 1 and hits[0].get("status") == "active"
+            and marker in str(docs[0].value) and marker in life.wiki.hot_digest()
+            and marker in hits[0]["statement"]
+        )
+
+    first = turn(old)
+    life = reopen()
+    checks["remember_recall"] = bool(first and first.committed and first.wiki_claim_id and current("Amberwind"))
+    second = turn(new)
+    life = reopen()
+    checks["correct_without_ghost"] = bool(
+        checks["remember_recall"] and second and second.committed and second.wiki_claim_id
+        and first.pkm_target == second.pkm_target and current("Cobaltstone")
+        and not life.wiki.recall("Amberwind") and "Amberwind" not in life.wiki.hot_digest()
+        and "Amberwind" not in str(life.pkm.list_documents()[0].value)
+        and any(c.claim_id == first.wiki_claim_id and c.status == "superseded"
+                and c.superseded_by == second.wiki_claim_id for p in life.wiki.list_pages() for c in p.claims)
+    )
+    removed = turn("Forget my current employer.")
+    life = reopen()
+    checks["forget_fence_and_tombstone"] = bool(
+        checks["correct_without_ghost"] and removed and removed.committed and removed.forgotten_items == 1
+        and removed.wiki_claim_id == second.wiki_claim_id and not life.pkm.list_documents()
+        and not life.wiki.recall("Amberwind") and not life.wiki.recall("Cobaltstone")
+        and "Cobaltstone" not in life.wiki.hot_digest()
+        and life.filter_chat_memory_recall([first.source_text, second.source_text, survivor]) == [survivor]
+        and any(t.target_kind == "claim" and t.target_id == second.wiki_claim_id
+                and t.reason == "retracted" for t in life.wiki.tombstones())
+    )
+
+    # This tests the trusted host route, not a language classifier.
+    style = "Use short paragraphs."
+    life.edit_core_override("style.md", style, confirm=lambda name, before, after:
+                            (name, before, after) == ("style.md", "", style))
+    life = reopen()
+    denied = False
+    try:
+        life.edit_core_override("memory.md", style, confirm=lambda *_: True)
+    except MemoryRefused as exc:
+        denied = exc.code == "CORE_OVERRIDE_INVALID"
+    memo, tel = life.memory_agents.consolidate_chat_memory(
+        current_markdown="", new_messages=[{"role": "user", "content": "My bicycle is green."}]
+    )
+    t_model_samples.append(tel.t_model_ms)
+    agent_stage_timings.setdefault(tel.agent_id, []).append(tel.t_model_ms)
+    total_tokens += tel.total_tokens
+    checks["style_override_vs_memory_manager"] = (
+        denied and life.fresh_core_tail() == {"style.md": style}
+        and tel.agent_id == "agent_chat_memory_manager" and "green" in memo.markdown.lower()
+        and style not in memo.markdown and not life.wiki.recall("paragraphs")
+    )
+
     peak_rss_mb = current_peak_rss_mb()
     within_cap = peak_rss_mb <= TRACK_A_HARD_PEAK_RSS_MB
     all_passed = all(checks.values()) and semantic_clean and within_cap
@@ -664,8 +747,9 @@ def run_layer1_conformance(model: LocalModelPort | None = None) -> dict[str, Any
         "gates_total": len(checks),
         "checks": checks,
         "telemetry": {
+            "memory_turns": history,
             "model_id": active_model.model_id,
-            "leaderboard_eligible": not active_model.is_ci_test_double,
+            "leaderboard_eligible": all_passed and not active_model.is_ci_test_double,
             "semantic_boundary_clean": semantic_clean,
             "t_model_p50_ms": round(statistics.median(t_model_samples), 3),
             "t_commit_p50_ms": round(statistics.median(t_commit_samples), 3),

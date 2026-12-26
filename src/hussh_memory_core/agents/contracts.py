@@ -42,6 +42,9 @@ class AgentManifest:
     prompt_reference: str
     system_instruction: str
     composed_system_prompt: str
+    # Rules for one document format. The host adds the one in use, so formats cannot mix.
+    plain_instruction: str = ""
+    paged_instruction: str = ""
 
 
 def load_memory_kernel() -> str:
@@ -109,6 +112,8 @@ def load_agent_manifest(agent_id: str) -> AgentManifest:
         prompt_reference=prompt_ref,
         system_instruction=sys_inst,
         composed_system_prompt=composed,
+        plain_instruction=parsed.get("plain_instruction", "").strip(),
+        paged_instruction=parsed.get("paged_instruction", "").strip(),
     )
 
 
@@ -298,6 +303,7 @@ class MergeOutput(BaseModel):
 MERGE_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "match_reason": {"type": "string"},
         "merge_mode": {
             "type": "string",
             "enum": ["create_entity", "extend_entity", "correct_entity", "delete_entity", "no_op"],
@@ -306,17 +312,16 @@ MERGE_JSON_SCHEMA: dict[str, Any] = {
         "target_entity_id": {"type": "string"},
         "target_entity_path": {"type": "string"},
         "match_confidence": {"type": "number"},
-        "match_reason": {"type": "string"},
         "source_agent": {"type": "string"},
         "contract_version": {"type": "integer"},
     },
     "required": [
+        "match_reason",
         "merge_mode",
         "target_domain",
         "target_entity_id",
         "target_entity_path",
         "match_confidence",
-        "match_reason",
         "source_agent",
         "contract_version",
     ],
@@ -369,6 +374,8 @@ class PkmStructureOutput(BaseModel):
 PKM_STRUCTURE_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        # A working note written before the labels. It is not part of the stored contract.
+        "exposure": {"type": "string"},
         "candidate_payload": {"type": "object", "additionalProperties": True},
         "structure_decision": {
             "type": "object",
@@ -423,6 +430,7 @@ PKM_STRUCTURE_JSON_SCHEMA: dict[str, Any] = {
         },
     },
     "required": [
+        "exposure",
         "candidate_payload",
         "structure_decision",
         "write_mode",
@@ -454,6 +462,32 @@ CHAT_MEMORY_JSON_SCHEMA: dict[str, Any] = {
         "markdown": {"type": "string"},
     },
     "required": ["markdown"],
+    "additionalProperties": False,
+}
+# Why an item is, or is not, something to keep. Only the first two may change a page.
+PLACEMENT_BASES = ("lasting", "removal", "this_request", "passing", "not_real", "not_the_owners_claim")
+KEPT_BASES = frozenset({"lasting", "removal"})
+# The paged document places every item before any page is written.
+CHAT_MEMORY_PAGED_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "reading": {"type": "string"},
+        "placements": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string"},
+                    "basis": {"type": "string", "enum": list(PLACEMENT_BASES)},
+                    "page": {"type": "string", "enum": ["memory", "identity", "soul", "style", "none"]},
+                },
+                "required": ["item", "basis", "page"],
+                "additionalProperties": False,
+            },
+        },
+        "markdown": {"type": "string"},
+    },
+    "required": ["reading", "placements", "markdown"],
     "additionalProperties": False,
 }
 
@@ -508,7 +542,7 @@ class SegmentedCommitOutcome(BaseModel):
     wiki_claim_id: str | None = None
     pkm_target: str | None = None
     forgotten_items: int = 0
-    forget_scope: Literal["pkm_only", "pkm_and_linked_claim"] | None = None
+    forget_scope: Literal["pkm_only", "pkm_and_linked_claim", "record_part"] | None = None
     target_revision: int | None = None
 
 
@@ -543,6 +577,7 @@ class MemoryPipelinePort(Protocol):
         *,
         message: str,
         intent_frame: IntentOutput,
+        section_context: list[str] | tuple[str, ...] = (),
         current_domains: list[str] | tuple[str, ...] = (),
         existing_entities: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
     ) -> tuple[MergeOutput, AgentStageTelemetry]: ...

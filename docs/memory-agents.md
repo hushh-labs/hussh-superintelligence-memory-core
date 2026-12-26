@@ -38,9 +38,21 @@ The single extraction API `capture_memory_turn` returns a pending `proposal` onl
 
 The host must serialize mutations of the local store. Review captures the target revision and object generation before invoking the callback. A changed generation refuses the operation even if the content is identical. Refusals are per segment, so earlier receipts survive a later invalid target. An approved deletion covers the item and its linked active Wiki claim as shown by `forget_scope`.
 
-The raw source is sealed before segmentation and excluded from general Wiki recall. Model output describes a proposed change. The host supplies `confirm(proposal)` to `process_memory_message`. It must authorize that individual operation and return exactly `True` for approval. With no approval the result has `pending_confirmation=True` and `committed=False`. This applies to deletions too. Reserved feature branches refuse the memory writer even with owner review.
+The raw source is sealed before segmentation and excluded from general Wiki recall. For direct owner turns, `process_memory_message` may save a new standard fact silently only with an explicit model create, no requested confirmation, a matching externalizable path and `can_save`. Set `review_mode=True` to require review. A supplied `confirm(proposal)` must return exactly `True`. Sensitive, uncertain, existing, shared and destructive operations require review. Reserved branches cannot be authorized here.
+
+Use `compile_text_upload` for UTF-8 text, Markdown or CSV. It runs the four operating stages on the actual content. Uploads always require review and cannot authorize deletion. Extract other formats in the host first. The legacy summary API remains proposal-only.
+
+The trusted host calls `edit_core_override` only after selecting `identity.md`, `soul.md` or `style.md`. Confirm the exact old and new text. Each override is secret-screened, limited to 32,000 characters and stored using encrypted compare-and-swap. Read `fresh_core_tail()` on each Tier 3 assembly. Keep `memory.md` with `agent_chat_memory_manager`, record approved transitions and filter recall through the durable fence.
 
 An approved restricted or confidential fact goes directly to private PKM if the branch permits that writer. An ordinary Wiki commit and its projection have separate results. A specialist conflict returns a Wiki claim identifier with `projection_state="conflicted"` and `committed=False`. The host must inspect the receipt. The Python result includes stage objects and owner text. Avoid logging it. The benchmark exposes aggregate counts and telemetry by default. Use `--verbose` only for disposable synthetic examples.
+
+`recall_owner_facts(query, verify_owner=...)` returns the owner's current facts, including approved private ones. The host callback must return exactly `True` on every call, otherwise the call refuses with `OWNER_RECALL_DENIED`. Verify the live owner session there. Private values stay out of the Wiki, the digest and every outward answer, so keep the result out of logs, shared context and anything sent to another person.
+
+Forgetting one item of a grouped record returns `forget_scope="record_part"` and always needs the owner's review. The model proposes what stays. The host accepts only a pure removal, where nothing is added, reworded or moved, and refuses it for a branch with active recipients or a specialist owner. The other items keep their values. Forgetting every item of a grouped record in one request is refused.
+
+Before writing a page, the chat memory manager notes what the owner is doing, then gives every item a basis. Only `lasting` and `removal` may change a page. A request for one answer, a passing remark, an imagined scene and somebody else's words may not. The host puts back any page on which nothing was placed for one of those two reasons. This check covers whole pages. It cannot catch an extra line on a page that also received a real change, so review still matters.
+
+The structure agent writes one `exposure` sentence before it labels a record: what a stranger who read it could reach, enter, find or take. Facts about physical access to the owner's space or belongings are `restricted`. The sentence is a working note and is not stored.
 
 ## 2. Continuous Wiki Maintenance, RYOW Barrier, Deletion Fences, and Transactional Review
 
@@ -63,7 +75,7 @@ Alongside the 6 model-backed agents, `src/hussh_memory_core/memory/maintenance.p
 On modern AI-native smartphones (`<= 3.5 GB` Peak RSS hard cap, `<= 3.0 GB` sustained target), a central open research question is whether compact 3B to 4B models achieve higher accuracy and lower latency by:
 
 1. **Optimizing the Canonical 6-Agent Graph:** Using shared KV-cache prefixes (`pkm_memory_kernel.v3.md`), stage-specific LoRA adapters, and grammar-constrained `json_schema` decoding per stage.
-2. **Distilling into a Fused Checkpoint (`MemoryPipelinePort`):** Collapsing multiple stages into 1 or 2 local passes while emitting the **exact same typed contracts** (`SegmentationOutput`, `IntentOutput`, `MergeOutput`, `PkmStructureOutput`, `ChatMemoryProposal`, `ShortTermSummary`) and passing all **16 Layer-1 conformance gates** plus the **Layer-2 Blind Judge**.
+2. **Distilling into a Fused Checkpoint (`MemoryPipelinePort`):** Collapsing multiple stages into 1 or 2 local passes while emitting the **exact same typed contracts** (`SegmentationOutput`, `IntentOutput`, `MergeOutput`, `PkmStructureOutput`, `ChatMemoryProposal`, `ShortTermSummary`) and passing all **20 Layer-1 conformance gates** plus the **Layer-2 Blind Judge**.
 
 ## 4. Benchmarking All 6 Operating Agents Locally
 

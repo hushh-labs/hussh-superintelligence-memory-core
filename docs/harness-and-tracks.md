@@ -4,17 +4,17 @@
 
 **Status:** `Live` · **Intent:** How-To + Reference
 
-A benchmark that ranks models on latency alone rewards fast small models that hallucinate facts or drop required JSON fields. **hussh Superintelligence Memory Core** solves this with a **Two-Layer Evaluation Harness** that separates **structural, cryptographic, and operating-agent correctness** (Layer 1, 16 gates) from **blind semantic faithfulness** (Layer 2), while keeping per-agent model inference speed strictly separate from encrypted storage commit speed.
+A benchmark that ranks models on latency alone rewards fast small models that hallucinate facts or drop required JSON fields. **hussh Superintelligence Memory Core** solves this with a **Two-Layer Evaluation Harness** that separates **structural, cryptographic, and operating-agent correctness** (Layer 1, 20 gates) from **blind semantic faithfulness** (Layer 2), while keeping per-agent model inference speed strictly separate from encrypted storage commit speed.
 
 ## Evaluation Architecture
 
 ```mermaid
 flowchart TB
-  accTitle: Two-layer evaluation harness separating 16-gate conformance from blind semantic judging
-  accDescr: Local open-weight models execute 16 Layer-1 conformance gates covering encryption, PCHP, Puppy Relay, and all 6 operating Memory Agents with split T_model and T_commit telemetry before entering a shuffled Layer-2 blind review queue graded without access to the control seal.
+  accTitle: Two-layer evaluation harness separating 20-gate conformance from blind semantic judging
+  accDescr: Local open-weight models execute 20 Layer-1 conformance gates covering encryption, PCHP, Puppy Relay, and all 6 operating Memory Agents with split T_model and T_commit telemetry before entering a shuffled Layer-2 blind review queue graded without access to the control seal.
 
   Model["Local Open-Weight Model<br/>Track A On-Phone or Track B LM Studio"]
-  L1["Layer 1: 16-Gate Conformance<br/>Crypto · PCHP · 6 Operating Agents"]
+  L1["Layer 1: 20-Gate Conformance<br/>Crypto · PCHP · 6 Operating Agents"]
   Metrics["Split Telemetry<br/>T_model vs. T_commit · Peak RSS · Tokens"]
   L2["Layer 2: Blind Review Queue<br/>Shuffled Candidates + 4 Neg / 2 Pos Controls"]
   Judge["Isolated Read-Only Grader<br/>Zero Access to Seed or Seal"]
@@ -22,7 +22,7 @@ flowchart TB
 
   Model --> L1
   L1 --> Metrics
-  L1 -->|"Pass 16/16 Floor"| L2
+  L1 -->|"Pass 20/20 Floor"| L2
   L2 --> Judge
   Judge -->|"JSONL Verdicts + Verbatim Citations"| Score
 ```
@@ -46,7 +46,7 @@ Setting Track A's memory boundary to **`<= 3.5 GB` Peak RSS** (with a **`<= 3.0 
 
 ## 2. Layer-1 Conformance Gates
 
-Efficiency and latency scores count **only** after passing all **16 Layer-1 conformance gates** (`hussh-memory conformance`):
+Efficiency and latency scores count **only** after passing all **20 Layer-1 conformance gates** (`hussh-memory conformance`):
 
 | # | Conformance Gate | Verified Invariant |
 | :--- | :--- | :--- |
@@ -66,11 +66,17 @@ Efficiency and latency scores count **only** after passing all **16 Layer-1 conf
 | 14 | `memory_ephemeral_and_injection_defense` | Ephemeral live commands, disclaimers, and raw credential lines are blocked from durable memory persistence |
 | 15 | `chat_memory_and_stm_agents` | `agent_chat_memory_manager` (`one.memory.md.v1`), empty-memory forget honesty (`already_empty = True`), `64,000`-character long-paste admission, and `agent_chat_stm` (`<= 12,000` chars, exact `cutoff` echo) satisfy schemas and secret hygiene |
 | 16 | `wiki_maintenance_runner_integrity` | `WikiMaintenanceRunner` verifies `HCE1` / `hot.md <= 8,000` lint, 5-outcome grant-pinned/unpinned forget propagation, RYOW barrier settlement, durable hash-only deletion-fence hydration, and transactional `AdditiveOnlyReviewSink` retire-or-abort review |
+| 17 | `remember_recall` | Reopen the same encrypted store and match PKM, active Wiki claim and hot digest |
+| 18 | `correct_without_ghost` | Retain the target, link the superseded claim and exclude old facts from current reads |
+| 19 | `forget_fence_and_tombstone` | Verify exact retraction, durable suppression and unrelated survivor after reopen |
+| 20 | `style_override_vs_memory_manager` | Confirm a style edit, reject direct memory edits and exercise the separate chat manager |
+
+Gates 17 to 19 share one synthetic owner. Gate 20 verifies explicit host routing. It does not grade natural language file selection. Blind scoring separately voids duplicate rows, nested control metadata and a wrong rule on a planted negative.
 
 > [!TIP]
 > Running `hussh-memory conformance` without `--lmstudio-model` exercises `DeterministicCiDoubleModel` for fast `< 5s` CI plumbing checks (`leaderboard_eligible = false`). Supply `--lmstudio-model <resident-model-id>` to produce a real `leaderboard_eligible = true` telemetry report.
 
-Conformance requires all 16 checks, clean structured responses and a Python process peak of at most 3,584 MiB. The 3,072 MiB comparison is advisory. Neither measurement includes the external LM Studio process or measures sustained phone memory. Run device tests separately. A resident model flag identifies the inference source and does not guarantee semantic accuracy.
+Conformance requires all 20 checks, clean structured responses and a Python process peak of at most 3,584 MiB. The 3,072 MiB comparison is advisory. Neither measurement includes the external LM Studio process or measures sustained phone memory. Run device tests separately. A resident model flag identifies the inference source and does not guarantee semantic accuracy.
 
 LM Studio Qwen requests ask for final JSON with reasoning disabled. Empty, truncated or malformed answers fail closed. Private reasoning is never used as a fallback. Test with a resident model identifier and synthetic input.
 
@@ -98,7 +104,7 @@ To prevent benchmark contamination on this public repository, the organizer blin
 Start **LM Studio** on `http://127.0.0.1:1234/v1` with your resident open-weight model loaded, then run the complete verification loop:
 
 ```bash
-# 1. Layer-1 16-gate conformance + per-agent T_model/T_commit + Track A memory budget telemetry
+# 1. Layer-1 20-gate conformance + per-agent T_model/T_commit + Track A memory budget telemetry
 hussh-memory conformance --lmstudio-model google/gemma-4-12b --base-url http://127.0.0.1:1234/v1
 
 # 2. Dedicated 6-agent operating memory benchmark + Wiki Maintenance lint

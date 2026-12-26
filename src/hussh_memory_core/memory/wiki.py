@@ -15,6 +15,7 @@ from ..custody import CustodyRefused, OwnerKeyCustody
 from .blobs import EncryptedBlobStore
 from .cas import ABSENT, CasObjectStore
 from .contracts import (
+    MAX_CLAIM_CHARS,
     WIKI_HOT_MAX_CHARS,
     WIKI_RETRIEVED_MAX_CHARS,
     MemoryRefused,
@@ -39,6 +40,30 @@ def _tokenize(text: str) -> set[str]:
     tokens = {tok for tok in re.findall(r"[a-z0-9]{2,}", text.lower())}
     tokens.update(tok for tok in re.findall(r"[a-z0-9_]{2,}", text.lower()))
     return tokens
+
+
+def describe_value(value: Any) -> str:
+    """Write a saved record as plain text, using only what the record holds."""
+    if isinstance(value, dict):
+        return ", ".join(f"{str(key).replace('_', ' ')}: {describe_value(item)}" for key, item in value.items())
+    if isinstance(value, (list, tuple)):
+        return "; ".join(describe_value(item) for item in value)
+    return str(value)
+
+
+def _restate(claim: WikiClaim) -> WikiClaim:
+    """Describe a fact from its own record once a neighbour is forgotten.
+
+    The owner's sentence was written while the forgotten item still existed, so it can
+    count it, rank against it or name it. The original stays readable through its source.
+    """
+    if claim.structured_value in (None, "", {}, []):
+        return claim
+    statement = describe_value(claim.structured_value)
+    if not statement.strip() or len(statement) > MAX_CLAIM_CHARS:
+        return claim
+    sources = tuple(source.model_copy(update={"excerpt": ""}) for source in claim.sources)
+    return claim.model_copy(update={"statement": statement, "sources": sources})
 
 
 class WikiPageRevision(BaseModel):
@@ -79,6 +104,8 @@ def render_wiki_page_markdown(
         "## Claims",
     ]
     for claim in claims:
+        if claim.status == "retracted":
+            continue
         badge = claim.status.upper()
         sup = f" (superseded by `{claim.superseded_by}`)" if claim.superseded_by else ""
         src_ids = ", ".join(s.source_id for s in claim.sources)
@@ -145,7 +172,7 @@ class EncryptedWikiLibrary:
         target_item_path: str | None = None,
         observed_at: str | None = None,
     ) -> tuple[WikiPageRevision, WikiClaim, list[str]]:
-        """Autowriter entry: create page or supersede active claims sharing `topic_key` with full provenance."""
+        """Autowriter entry: create page or supersede active claims sharing a PKM target or an unbound topic with full provenance."""
         if not sources:
             raise MemoryRefused("WIKI_SOURCE_REQUIRED", "Every wiki claim requires at least one WikiSourceRef")
         clean_stmt, secret_hits = strip_secret_spans(statement.strip())
@@ -187,14 +214,23 @@ class EncryptedWikiLibrary:
         )
 
         superseded_ids: list[str] = []
-        # Cross-page supersession: ensure `topic_key` has a single active truth across all Wiki pages
+
+        def replaces(prior: WikiClaim) -> bool:
+            # A bound PKM identity survives changes to display keys, including
+            # pre-upgrade truncated slugs. Untargeted topics stay independent.
+            if prior.status != "active":
+                return False
+            if new_claim.target_domain and new_claim.target_item_path:
+                return (prior.target_domain, prior.target_item_path) == (target_domain, target_item_path)
+            return not prior.target_domain and not prior.target_item_path and prior.topic_key == new_claim.topic_key
+
         for sibling_page in self.list_pages():
             if sibling_page.page_id == page_id:
                 continue
             sibling_changed = False
             sibling_claims: list[WikiClaim] = []
             for prior in sibling_page.claims:
-                if prior.status == "active" and prior.topic_key == new_claim.topic_key:
+                if replaces(prior):
                     superseded_ids.append(prior.claim_id)
                     sibling_changed = True
                     sibling_claims.append(
@@ -234,7 +270,7 @@ class EncryptedWikiLibrary:
                     )
                 )
                 for old_c in sibling_page.claims:
-                    if old_c.status == "active" and old_c.topic_key == new_claim.topic_key:
+                    if replaces(old_c):
                         for hook in self._on_claim_invalidated:
                             hook(
                                 page_id=sibling_page.page_id,
@@ -246,7 +282,7 @@ class EncryptedWikiLibrary:
         updated_claims: list[WikiClaim] = []
         if existing is not None:
             for prior in existing.claims:
-                if prior.status == "active" and prior.topic_key == new_claim.topic_key:
+                if replaces(prior):
                     superseded_ids.append(prior.claim_id)
                     updated_claims.append(
                         prior.model_copy(update={"status": "superseded", "superseded_by": new_claim_id})
@@ -388,6 +424,8 @@ class EncryptedWikiLibrary:
         ts = erased_at or _utc_now_iso()
         found = False
         new_claims: list[WikiClaim] = []
+        target = next((c.target_item_path for c in page.claims if c.claim_id == claim_id), None)
+        collection = target.rpartition(".")[0] if target else ""
         for c in page.claims:
             if c.claim_id == claim_id:
                 if c.status == "retracted":
@@ -401,7 +439,16 @@ class EncryptedWikiLibrary:
                     self._record_tombstone(marker)
                     return marker
                 found = True
-                new_claims.append(c.model_copy(update={"status": "retracted"}))
+                # Retain lineage, never the forgotten projection or its excerpts.
+                new_claims.append(c.model_copy(update={
+                    "status": "retracted", "statement": "[retracted]", "structured_value": None,
+                    "sources": tuple(s.model_copy(update={"excerpt": ""}) for s in c.sources),
+                }))
+            elif (
+                collection and c.status == "active" and c.target_item_path
+                and c.target_item_path.rpartition(".")[0] == collection
+            ):
+                new_claims.append(_restate(c))
             else:
                 new_claims.append(c)
         if not found:
@@ -466,6 +513,20 @@ class EncryptedWikiLibrary:
             total += len(block) + 2
         return "\n\n".join(chunks)
 
+    def restated_messages(self) -> dict[str, str]:
+        """Map each owner message whose facts were restated to what those facts say now."""
+        active = [c for page in self.list_pages() for c in page.claims if c.status == "active"]
+        restated = {
+            source.ref_id for c in active for source in c.sources
+            if source.kind == "blob_object" and not source.excerpt and c.statement == describe_value(c.structured_value)
+        }
+        return {
+            self.blob_store.get_blob(ref).text: "\n".join(
+                c.statement for c in active if any(source.ref_id == ref for source in c.sources)
+            )
+            for ref in sorted(restated)
+        }
+
     def recall(self, query: str, *, include_historical: bool = False) -> list[dict[str, Any]]:
         """Rank active (or historical) claims + unified non-wiki blobs matching `query`."""
         q_tokens = _tokenize(query)
@@ -479,6 +540,10 @@ class EncryptedWikiLibrary:
                 if not include_historical and claim.status != "active":
                     continue
                 haystack = _tokenize(f"{page.title} {page.folder} {claim.topic_key} {claim.statement}")
+                # The latest source sentence may mention only the change. Search the
+                # same projection we return, subject to the claim visibility checks above.
+                if claim.structured_value is not None:
+                    haystack.update(_tokenize(json.dumps(claim.structured_value, ensure_ascii=False)))
                 overlap = len(q_tokens & haystack) if q_tokens else 1
                 if overlap == 0 and q_tokens:
                     continue

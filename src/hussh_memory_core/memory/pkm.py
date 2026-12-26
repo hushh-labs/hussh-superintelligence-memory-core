@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import json
 from datetime import datetime, timezone
 from typing import Any, Literal
 
@@ -25,6 +26,7 @@ from .contracts import (
     validate_domain,
     validate_item_path,
 )
+from .review import _extract_all_tokens
 from .wiki import EncryptedWikiLibrary
 
 
@@ -208,6 +210,27 @@ class EncryptedPkmStore:
     def list_documents(self, *, domain: str | None = None, eligible_only: bool = False) -> list[PkmDocument]:
         docs, _ = self.scan_documents(domain=domain, eligible_only=eligible_only)
         return docs
+
+    def recall_current(self, query: str = "") -> list[PkmDocument]:
+        """Find current facts for the owner, private ones included. The caller proves authority."""
+        wanted = _extract_all_tokens(query)
+        ranked: list[tuple[int, PkmDocument]] = []
+        for doc in self.list_documents():
+            # Private facts are current. Stale, conflicted and unapproved ones are not.
+            if doc.projection_state != "materialized" and not (
+                doc.local_only and doc.projection_state == "private_candidate"
+            ):
+                continue
+            # The owner may ask in the words they used, which the record need not repeat.
+            said = " ".join(source.excerpt for source in doc.source_refs)
+            held = _extract_all_tokens(
+                f"{doc.domain} {doc.item_path} {json.dumps(doc.value, ensure_ascii=False)} {said}"
+            )
+            overlap = len(wanted & held)
+            if overlap or not query.strip():
+                ranked.append((overlap, doc))
+        ranked.sort(key=lambda pair: pair[0], reverse=True)
+        return [doc for _, doc in ranked]
 
     def scan_documents(
         self, *, domain: str | None = None, eligible_only: bool = False,

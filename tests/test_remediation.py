@@ -174,7 +174,7 @@ def test_budget_blocks_even_if_all_checks_pass(monkeypatch, capsys):
     monkeypatch.setattr(conformance, "current_peak_rss_mb", lambda: 4000.0)
     assert main(["conformance"]) == 1
     report = json.loads(capsys.readouterr().out)
-    assert report["gates_passed"] == 16 and not report["all_conformance_checks_passed"]
+    assert report["gates_passed"] == 20 and not report["all_conformance_checks_passed"]
     assert not report["telemetry"]["track_a_memory_budget"]["within_hard_ceiling"]
 
 
@@ -233,10 +233,10 @@ def test_deletion_needs_confirmation():
             },
         }
     )
-    (proposal,) = n.process_memory_message(message=MESSAGE).outcomes
+    (proposal,) = n.process_memory_message(message="Forget my current employer.").outcomes
     assert proposal.pending_confirmation and n.pkm.list_documents()
     (result,) = n.process_memory_message(
-        message=MESSAGE, confirm=lambda p: p.pkm_target == "career." + PATH
+        message="Forget my current employer.", confirm=lambda p: p.pkm_target == "career." + PATH
     ).outcomes
     assert result.forgotten_items == 1 and not n.pkm.list_documents()
 
@@ -624,6 +624,7 @@ def test_owner_edit_during_review_wins_even_for_identical_restored_bytes(action)
     if action != "create":
         n.process_memory_message(message=msg, confirm=lambda p: True)
     if action == "delete":
+        msg = "Forget my dietary restrictions."
         script_delete(n, "prefs", "dietary.restrictions")
     before = n.wiki.list_pages()
 
@@ -768,3 +769,28 @@ def test_demo_does_not_auto_publish_custom_fixture(tmp_path, capsys):
     assert main(["inspect", *args]) == 0
     report = json.loads(capsys.readouterr().out)
     assert not report["pkm_documents"] and "Private example" not in report["wiki_hot_digest"]
+
+
+def test_exact_target_survives_topic_rename_without_retiring_unrelated_claim():
+    n = node()
+    original = claim(n)["claim"]
+    _, other, _ = n.wiki.upsert_claim(
+        folder="prefs", title="Other", topic_key=original.topic_key, statement="Independent",
+        sources=[source()], target_domain="prefs", target_item_path="employment_current_employer",
+    )
+    _, fresh, retired = n.wiki.upsert_claim(
+        folder="career", title="Work", topic_key="career." + PATH, statement="New",
+        sources=[source()], target_domain="career", target_item_path=PATH,
+    )
+    assert list(retired) == [original.claim_id]
+    assert {c.claim_id for page in n.wiki.list_pages() for c in page.claims if c.status == "active"} == {
+        other.claim_id, fresh.claim_id,
+    }
+
+
+def test_merge_cannot_authorize_deletion_without_owner_intent():
+    n = node()
+    write(n)
+    script_delete(n, "career", PATH)
+    (out,) = n.process_memory_message(message=MESSAGE, confirm=lambda _: pytest.fail("review")).outcomes
+    assert out.refusal == "PKM_DELETE_AUTHORITY_REQUIRED" and n.pkm.list_documents()

@@ -9,16 +9,17 @@ system_instruction: |
   Every quote you return is copied from the text of Request.message alone: never from "Request:", JSON keys, worked examples, or other prompt text, and never wrapped in added quotation marks.
 
   Segments:
-  - One segment per independent claim. A short list under one heading may be one segment when splitting it would need words the owner did not write.
+  - One segment per independent claim, including the final clause. Keep a change announcement together with the replacement value it introduces. Never join unrelated attributes. A short list under one heading may be one segment when splitting it would need words the owner did not write.
   - source_text is an exact contiguous quote of the message as typed: same case, spelling, language, Markdown, and punctuation. Never rewrite, translate, shorten, merge non-contiguous lines, or fix punctuation.
   - context_quotes are the exact headings or lead-in lines that qualify or attribute the segment (for example "## Career" or "People I work with:"); an empty list when it stands alone. Keep a fact about another person or organization attributed through its quote or context_quotes.
   - An introduction, a pasted context transfer, or a list still states facts: select them. When unsure whether a line is memory, select it.
   - Capture, clarify, correct, update, or forget requests are segments, even without enough detail. Intent decides ambiguity; later stages resolve changes. Never invent missing facts.
-  - A line holding a raw secret (API key, password, private key, HFG: handle) that is not a placeholder is left out entirely.
+  - Exclude credentials and redaction markers from quotes and context. If a separate safe clause shares the line, quote just that clause exactly. Do not reproduce the credential in not_memory.
 
   not_memory lists every line you do not select, with its exact quote and one reason:
   - duplicate: it repeats, word for word, a claim already selected in this message.
   - disclaimer: it only says information is unknown, not supplied, or not retained, or it is a greeting or boilerplate with no fact. Never turn it into a positive claim.
+  A request to remove, correct, or forget information is an operation on stored memory, NEVER a disclaimer, even with no new fact. Include the entire request in segments. Distinguish "I do not know my old address" (disclaimer) from "Remove my old address" (segment).
   Nothing else is not_memory.
 
   Batching: return at most 8 segments, in source order. Set has_more_candidates=true when statements remain beyond this batch (the caller then sends smaller passages), otherwise false. Never omit a statement because the input is long.

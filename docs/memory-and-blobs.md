@@ -85,7 +85,7 @@ While the Personal Wiki excels at readable synthesis and citations, downstream a
 
 | Safety Fence | Trigger Condition | Enforced Behavior |
 | :--- | :--- | :--- |
-| **Sensitivity Segregation (`NON_EXTERNALIZABLE_DOMAINS`)** | Target domain is `one_todos`, `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `secrets`, `runtime_secrets`, `wallet`, `device_intent`, `consent`, `identity`, `kyc_connector`, `kyc_workflow`, or `financial` | Blocked from external Wiki claim targets and PCHP scope bindings (`PKM_DOMAIN_NON_EXTERNALIZABLE`); stays strictly under local owner custody |
+| **Sensitivity Segregation (`NON_EXTERNALIZABLE_DOMAINS`)** | Target domain is `one_todos`, `one_memory`, `one_wiki`, `one_living_sources`, `source_library`, `secrets`, `runtime_secrets`, `wallet`, `device_intent`, `consent`, `identity`, `kyc`, `kyc_connector`, `kyc_workflow`, or `financial` | Blocked from external Wiki claim targets and PCHP scope bindings (`PKM_DOMAIN_NON_EXTERNALIZABLE`); stays strictly under local owner custody |
 | **Reserved PKM Branch Guard (`ReservedBranchRegistry`)** | Write targets a feature-owned branch (`identity._private_agent_preferences`, `wallet.*`, `financial.*`, etc.) from an unlisted or `memory_agent` writer | Refused fail-closed (`PKM_RESERVED_BRANCH_WRITER_FORBIDDEN` or `PKM_WRITER_UNKNOWN`); a sibling suggestion still needs authorization |
 | **Specialist Authority Guard** | An authoritative `specialist` record already holds a different value at `(domain, item_path)` | Wiki projection refuses to overwrite the specialist record and writes a `state="conflicted"` receipt (`exposure_eligibility = False`) |
 | **Anti-Broadening Consent Fence** | An active grant covers the domain, or a previous projection awaits review | A private candidate stays ineligible on repeats and edits. Only the current receipt may promote a reviewable projection. Local-only records remain private. |
@@ -105,3 +105,11 @@ Every object in the encrypted store uses deterministic, human-auditable prefixed
 | `wsr_` | Immutable Source Reference (`WikiSourceRef`) | `wsr_7e32d14b609c8a1f` |
 | `wtb_` | Cryptographic Erasure Tombstone | `wtb_8b14c6903fa21d7e` |
 | `wpr_` | PKM Projection Receipt (`wiki_claim_projection_v1`) | `wpr_5d90a27e11bc48f3` |
+
+## Review a Core File change
+
+Use `PersonalIntelligenceNode.capture_core_files(message=...)` for a signed-in owner's text, or `capture_core_file_upload(payload=...)` for a personal text note. These methods send screened information to the local chat memory manager. They return a host-only proposal. Show every changed filename, reason, old text and replacement to the owner. The host can call `apply_core_files(capture, confirm=...)` after review. Require an explicit decision on each change. Rejecting any part leaves all pages untouched. Regenerate a stale proposal instead of retrying its old approval.
+
+The default is `ask_before_save=True`. With an explicit `False`, only additive private memory changes outside deletion fences can commit automatically. The three overrides always require confirmation. An upload cannot remove existing memory. A mixed proposal waits as one unit. The separate `compile_text_upload` API still creates reviewed domain Wiki or private PKM proposals. Neither path makes an upload proof of consent.
+
+Read `core_files.snapshot().pages` after a commit. Only the three overrides enter `fresh_core_tail()`. The manager retains ownership of `memory.md`. A single encrypted generation contains pages, the manager's deletion fence and the latest approval receipt. The first approved write imports legacy overrides. Retire legacy writers before enabling the new writer. Previous ciphertext remains for migration review.
