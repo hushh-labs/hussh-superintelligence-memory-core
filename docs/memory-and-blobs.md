@@ -43,6 +43,8 @@ Every raw file and compiled memory artifact lives in the same content-addressed 
 
 Every stored blob, Wiki page revision, and PKM document is encrypted before touching disk (`HCE1` header + 96-bit nonce + AES-256-GCM ciphertext authenticated with canonical object-path AAD).
 
+**One keyring, one trust boundary.** Every item key sits inside a single owner keyring, so memory and sensitive domains share one boundary. hussh One in production adds a second: an agent works from memory around the clock, while Vault and Secrets open only when the owner unlocks them. This library does not implement that split. A host that needs it must keep vault keys and secret values outside this store.
+
 - **Per-Item Key Isolation & Prefix-Scoped Storage:** Each item receives an independent 256-bit per-item encryption key (`DEK`) tracked in `OwnerKeyCustody`, stored under owner-scoped object prefixes (`blobs/`, `wiki/heads/`, `pkm/`, `memory/deletion-fence.hce`).
 - **Blob erasure.** `forget_blob` destroys the blob key, deletes the ciphertext and records a `wtb_*` tombstone in the current store instance.
 - **Wiki erasure.** `forget_page` destroys the page and compiled Markdown blob keys, deletes the page head and compiled blob, and notifies registered claim invalidation hooks. The PKM hook marks affected projections stale. For individual claims, `WikiMaintenanceRunner.propagate_forget` handles grant pins and claim retraction separately.
@@ -89,7 +91,7 @@ While the Personal Wiki excels at readable synthesis and citations, downstream a
 | **Reserved PKM Branch Guard (`ReservedBranchRegistry`)** | Write targets a feature-owned branch (`identity._private_agent_preferences`, `wallet.*`, `financial.*`, etc.) from an unlisted or `memory_agent` writer | Refused fail-closed (`PKM_RESERVED_BRANCH_WRITER_FORBIDDEN` or `PKM_WRITER_UNKNOWN`); a sibling suggestion still needs authorization |
 | **Specialist Authority Guard** | An authoritative `specialist` record already holds a different value at `(domain, item_path)` | Wiki projection refuses to overwrite the specialist record and writes a `state="conflicted"` receipt (`exposure_eligibility = False`) |
 | **Anti-Broadening Consent Fence** | An active grant covers the domain, or a previous projection awaits review | A private candidate stays ineligible on repeats and edits. Only the current receipt may promote a reviewable projection. Local-only records remain private. |
-| **Secret Sanitization** | Claim text or structured value contains raw API keys, private key material, or `HFG:` capability handles | Rejected prior to persistence (`WIKI_SECRET_REJECTED` / `PKM_SECRET_REJECTED`) |
+| **Secret Sanitization** | Claim text or structured value matches the shared secret contract (`memory/secret-patterns.v1.json`): keys, tokens, passwords, card, bank and government ID numbers, or `HFG:` and `one_secret_ref:` handles | Rejected prior to persistence (`WIKI_SECRET_REJECTED` / `PKM_SECRET_REJECTED`) |
 
 Host code supplies a trusted `HostWriter` from `pchp.scope_registry` for feature operations after verifying identity, authorization mode and required capabilities. Never construct this authority from model JSON. Ordinary direct calls trust the host. An explicit owner edit of a materialized record can be visible under an active grant. Use a private candidate for a change that needs separate release approval. Grants are in memory. Restore them from host authority on restart. The catalog is enforced on feature writes and deletes. The core is an in-process library without isolation from its caller.
 

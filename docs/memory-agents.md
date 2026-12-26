@@ -19,7 +19,9 @@ Encrypted storage alone does not make a personal agent intelligent. Keeping pers
 > [!IMPORTANT]
 > **Possessing Memory Is Not Permission to Share It:** Every operating memory agent inherits the shared **PKM Memory Kernel v3** (`src/hussh_memory_core/agents/manifests/pkm_memory_kernel.v3.md`). Sensitive facts (compensation, equity, health, immigration, housing deposits) are remembered fully encrypted for the owner, tagged `restricted` or `confidential`, and held strictly local-only (`exposure_eligibility = False`) unless explicitly authorized through a PCHP consent handshake.
 
-## 1. The 6 Operating Memory Agents (1-to-1 Contract Compatibility)
+## 1. The 6 Operating Memory Agents (Reference Contracts)
+
+The stages, output fields and safety rules follow the agents in hussh One. The prompts are shorter and are not identical. Two product formats are outside this library: `soul_markdown_v1` bullets and `business_directory_v1` records.
 
 All 6 manifests live in `src/hussh_memory_core/agents/manifests/` and execute over strict `json_schema` decoding behind `LocalModelPort`:
 
@@ -30,7 +32,7 @@ All 6 manifests live in `src/hussh_memory_core/agents/manifests/` and execute ov
 | **03** | `agent_memory_merge` (`memory_merge.yaml`) | Reconciles each claim against `existing_entities` by subject to decide `create`, `extend`, `correct`, `delete`, or `no_op` (`merge_mode`, `target_domain`, `target_entity_path`). |
 | **04** | `agent_pkm_structure` (`pkm_structure.yaml`) | Projects claims into nested PKM JSON, tags **`sensitivity_labels`** (`restricted` / `confidential` / `standard`), lists **`externalizable_paths`**, and guards specialist branches. |
 | **05** | `agent_chat_memory_manager` (`chat_memory_manager.yaml`) | Proposes a replacement for the owner’s `memory.md` (`one.memory.md.v1`), honoring `forget` requests, ignoring unverified assistant claims, and rejecting secrets (`markdown`). |
-| **06** | `agent_chat_stm` (`chat_stm.yaml`) | Rewrites the bounded short-term summary (`<= 12,000` chars) with prompt-injection defense and verbatim `cutoff` echo (`summary`, `cutoff`). |
+| **06** | `agent_chat_stm` (`chat_stm.yaml`) | Rewrites the bounded short-term summary (`<= 12,000` chars) with prompt-injection defense and verbatim `cutoff` echo (`summary`, `cutoff`). Calls something booked or sent only when a receipt confirms it. Never copies passwords, codes, card or government ID numbers. |
 
 ### Host decisions
 

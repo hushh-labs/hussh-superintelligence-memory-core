@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .secret_patterns import REDACTED, find_secret_spans, is_card_number
+
 WIKI_HOT_MAX_CHARS = 8_000
 WIKI_RETRIEVED_MAX_CHARS = 6_000
 MAX_PAGE_BODY_CHARS = 64_000
@@ -55,6 +57,8 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\bHFG:[A-Za-z0-9_-]+\.[0-9a-f]{64}\b"),
+    # A short-lived handle to a value the host holds. It grants access, so it is never memory.
+    re.compile(r"\bone_secret_ref:[A-Za-z0-9_-]{16,}"),
 )
 
 
@@ -77,9 +81,14 @@ def require_clean_value(value: object) -> None:
         for key, child in value.items():
             require_clean_value(key)
             require_clean_value(child)
+            # A label in the key and its secret in the value read as one line.
+            if isinstance(key, str) and isinstance(child, (str, int)) and not isinstance(child, bool):
+                require_clean_value(f"{key.replace('_', ' ')}: {child}")
     elif isinstance(value, (tuple, list)):
         for child in value:
             require_clean_value(child)
+    elif isinstance(value, int) and not isinstance(value, bool) and is_card_number(value):
+        raise MemoryRefused("PKM_SECRET_REJECTED", "Credential pattern refused")
     elif isinstance(value, str) and strip_secret_spans(value)[1]:
         raise MemoryRefused("PKM_SECRET_REJECTED", "Credential pattern refused")
 
@@ -138,9 +147,12 @@ def strip_secret_spans(text: str) -> tuple[str, int]:
     redacted = text
     count = 0
     for pattern in _SECRET_PATTERNS:
-        redacted, n = pattern.subn("[REDACTED_SECRET]", redacted)
+        redacted, n = pattern.subn(REDACTED, redacted)
         count += n
-    return redacted, count
+    spans = find_secret_spans(redacted)
+    for span in reversed(spans):
+        redacted = redacted[: span.start] + REDACTED + redacted[span.end :]
+    return redacted, count + len(spans)
 
 
 class WikiSourceRef(BaseModel):

@@ -4,7 +4,7 @@
 
 **Status:** `Live` · **Intent:** How-To + Reference
 
-This guide defines the exact boundary between **frozen security and harness contracts** and **open innovation seams**, so research teams and model engineers can innovate on compact local models, LoRA distillation, grammar-constrained decoding, and decomposed vs. fused memory agents while staying 1-to-1 drop-in compatible with production.
+This guide defines the exact boundary between **frozen security and harness contracts** and **open innovation seams**, so research teams and model engineers can innovate on compact local models, LoRA distillation, grammar-constrained decoding, and decomposed vs. fused memory agents while keeping the same stages, output fields and safety rules as hussh One. Test a change against the product before you use it there.
 
 ## 1. Frozen Security Seams vs. Open Innovation Seams
 
