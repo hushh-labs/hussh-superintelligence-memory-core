@@ -23,6 +23,7 @@ _DIR_BYTE: dict[str, int] = {DIR_PHONE_TO_COMPUTER: 0x00, DIR_COMPUTER_TO_PHONE:
 _KEY_INFO = b"hussh/puppy-envelope/aes256gcm/v1"
 _AAD_KEYS = frozenset({"v", "hushhId", "deviceId", "sessionId", "epoch", "seq", "dir", "innerType"})
 _MAX_INNER_BYTES = 1_048_576
+_MAX_POD_WIRE_BYTES = 1_048_576
 
 # After relay.ready, the Research broker and Hermes use these sealed messages.
 _POD_HERMES_TYPES = {
@@ -185,6 +186,15 @@ class PuppyRelayEndpoint:
         if self.profile == "pod-hermes" and kind not in _POD_HERMES_TYPES[direction]:
             raise PuppyRelayError("RELAY_FRAME_TYPE_REFUSED")
 
+    def _check_wire_size(self, frame: dict[str, Any], encoded_length: int) -> None:
+        if self.profile != "pod-hermes":
+            return
+        # The transport still has to bound the original bytes before parsing.
+        # Standard base64 is ASCII and needs no extra JSON escaping.
+        header = json.dumps({**frame, "ciphertext": ""}, ensure_ascii=False, separators=(",", ":"))
+        if len(header.encode("utf-8")) + encoded_length > _MAX_POD_WIRE_BYTES:
+            raise PuppyRelayError("RELAY_FRAME_TOO_LARGE")
+
     def seal_frame(self, inner_type: str, payload: dict[str, Any]) -> dict[str, Any]:
         self.check_device_silence()
         body = payload if "type" in payload else {"type": inner_type, **payload}
@@ -195,12 +205,16 @@ class PuppyRelayEndpoint:
         seq = self._tx_seq + 1
         direction = self._outbound_dir
         aad = self._aad(direction, seq, inner_type)
-        ct = AESGCM(self.frame_key).encrypt(deterministic_nonce(direction, seq), raw, aad)
-        self._tx_seq = seq
-        return {
+        frame = {
             "type": "sealed", "v": ENVELOPE_VERSION, "dir": direction, "seq": seq,
-            "innerType": inner_type, "ciphertext": base64.b64encode(ct).decode("ascii"),
+            "innerType": inner_type,
         }
+        # Include the v1 authentication tag and base64 padding before using this sequence.
+        self._check_wire_size(frame, 4 * ((len(raw) + 16 + 2) // 3))
+        ct = AESGCM(self.frame_key).encrypt(deterministic_nonce(direction, seq), raw, aad)
+        frame["ciphertext"] = base64.b64encode(ct).decode("ascii")
+        self._tx_seq = seq
+        return frame
 
     def open_frame(self, frame: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         self.check_device_silence()
@@ -220,6 +234,7 @@ class PuppyRelayEndpoint:
         encoded = frame["ciphertext"]
         if not isinstance(encoded, str) or len(encoded) > 4 * ((_MAX_INNER_BYTES + 66) // 3):
             raise PuppyRelayError("RELAY_MALFORMED_FRAME")
+        self._check_wire_size(frame, len(encoded))
         try:
             ct = base64.b64decode(encoded, validate=True)
             if len(ct) > _MAX_INNER_BYTES + 64:

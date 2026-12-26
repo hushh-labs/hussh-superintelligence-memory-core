@@ -104,6 +104,8 @@ def render_wiki_page_markdown(
         "## Claims",
     ]
     for claim in claims:
+        if claim.status == "retracted":
+            continue
         badge = claim.status.upper()
         sup = f" (superseded by `{claim.superseded_by}`)" if claim.superseded_by else ""
         src_ids = ", ".join(s.source_id for s in claim.sources)
@@ -437,7 +439,11 @@ class EncryptedWikiLibrary:
                     self._record_tombstone(marker)
                     return marker
                 found = True
-                new_claims.append(c.model_copy(update={"status": "retracted"}))
+                # Retain lineage, never the forgotten projection or its excerpts.
+                new_claims.append(c.model_copy(update={
+                    "status": "retracted", "statement": "[retracted]", "structured_value": None,
+                    "sources": tuple(s.model_copy(update={"excerpt": ""}) for s in c.sources),
+                }))
             elif (
                 collection and c.status == "active" and c.target_item_path
                 and c.target_item_path.rpartition(".")[0] == collection

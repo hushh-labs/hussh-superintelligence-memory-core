@@ -456,6 +456,9 @@ class OperatingMemoryAgentPipeline:
                 # Check before any Wiki change, then carry the same generation to storage.
                 started = time.perf_counter()
                 node.pkm.check_writable_generation(domain, path, generation)
+                # A review callback can grant access without changing the PKM generation.
+                if (deleting or trimming) and node.data_door.active_recipient_count_for_domain(domain):
+                    raise MemoryRefused("PKM_GRANT_PINNED")
                 if deleting:
                     if linked:
                         statements = [
@@ -488,7 +491,15 @@ class OperatingMemoryAgentPipeline:
                     ]
                     cited = [s for _, c in past for s in c.sources] or list(current.source_refs)
                     sources = {s.ref_id: s.model_copy(update={"excerpt": ""}) for s in cited}
-                    node.deletion_fence.record_request(proposal.source_text, message)
+                    # The active restatement is substituted before replay filtering.
+                    # If it later disappears, never fall back to its original turns.
+                    node.deletion_fence.record_request(
+                        proposal.source_text, message,
+                        retired_sources=(
+                            node.blobs.get_blob(source.ref_id).text for source in sources.values()
+                            if source.kind == "blob_object"
+                        ),
+                    )
                     if private or not past:
                         doc = node.pkm.put_document(
                             domain=domain, item_path=path, value=kept,
@@ -509,6 +520,9 @@ class OperatingMemoryAgentPipeline:
                         )
                         state, refusal = receipt.state, receipt.conflict_reason
                         proposal = proposal.model_copy(update={"wiki_claim_id": claim.claim_id})
+                    # Retire the prior public projection even when the replacement
+                    # is local-only. Invalidate only after the new PKM write.
+                    if state != "conflicted":
                         for page_id, old in past:
                             node.wiki.retract_claim(page_id, old.claim_id)
                     result = proposal.model_copy(update={
