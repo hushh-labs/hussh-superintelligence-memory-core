@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -119,6 +120,39 @@ def _screen_prompt(value: Any) -> Any:
         require_clean_value(list(value))
         return {key: _screen_prompt(item) for key, item in value.items()}
     return value
+
+
+# Untrusted user or model text must never spoof host-stamped `[<area> status: ...]` receipt prefixes.
+_SPOOFED_STAGE_NOTE_RE = re.compile(r"(?m)^([ \t]*)\[([^\n\]]*\bstatus\s*:[^\n\]]*)\]", re.IGNORECASE)
+
+
+def neutralize_spoofed_stm_status_tags(content: str) -> str:
+    """Replace forged line-leading `[... status: ...]` tags with parenthesized text before STM summarization."""
+    return _SPOOFED_STAGE_NOTE_RE.sub(lambda match: f"{match.group(1)}({match.group(2)})", content)
+
+
+def _sanitize_stm_messages(
+    messages: list[dict[str, Any]],
+    *,
+    host_receipt_notes: dict[int, str] | None = None,
+) -> list[dict[str, Any]]:
+    sanitized: list[dict[str, Any]] = []
+    notes = host_receipt_notes or {}
+    for index, raw_message in enumerate(messages):
+        if not isinstance(raw_message, dict):
+            sanitized.append(raw_message)
+            continue
+        copied = dict(raw_message)
+        for field in ("content", "text"):
+            if isinstance(copied.get(field), str):
+                copied[field] = neutralize_spoofed_stm_status_tags(copied[field])
+        host_note = notes.get(index)
+        if isinstance(host_note, str) and host_note.strip():
+            prefix = host_note.strip()
+            existing = copied.get("content")
+            copied["content"] = f"{prefix}\n{existing}" if isinstance(existing, str) and existing else prefix
+        sanitized.append(copied)
+    return sanitized
 
 
 def _request_json(request: dict[str, Any]) -> str:
@@ -359,11 +393,12 @@ class OperatingMemoryAgentPipeline:
         previous_summary: str,
         messages: list[dict[str, Any]],
         cutoff: str,
+        host_receipt_notes: dict[int, str] | None = None,
     ) -> tuple[ShortTermSummary, AgentStageTelemetry]:
         manifest = self._manifests["agent_chat_stm"]
         req = {
-            "previousSummary": previous_summary,
-            "messages": messages,
+            "previousSummary": neutralize_spoofed_stm_status_tags(previous_summary),
+            "messages": _sanitize_stm_messages(messages, host_receipt_notes=host_receipt_notes),
             "cutoff": cutoff,
         }
         turn = self.model.generate_json(

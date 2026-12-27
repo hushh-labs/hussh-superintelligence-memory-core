@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GITLEAKS_VERSION: "8.24.2"
+
 jobs:
   verify:
     name: Conformance, Security & Docs Gate
@@ -16,6 +19,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -24,6 +29,39 @@ jobs:
 
       - name: Install package and test runner
         run: pip install -e ".[dev]"
+
+      - name: Run Ruff lint and format verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          ruff check src tests scripts
+          ruff format --check \
+            src/hussh_memory_core/__init__.py \
+            src/hussh_memory_core/runtime/__init__.py \
+            src/hussh_memory_core/runtime/telemetry_adapter.py \
+            tests/test_stm_anti_spoofing_and_telemetry.py
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            ADDED_PY=$(git diff --name-only --diff-filter=A "${{ github.event.pull_request.base.sha }}...${{ github.sha }}" -- '*.py' || true)
+            if [ -n "$ADDED_PY" ]; then
+              echo "$ADDED_PY" | xargs ruff format --check
+            fi
+          fi
+
+      - name: Run Gitleaks secret scan (OSS CLI)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C "${RUNNER_TEMP}" gitleaks
+          sudo mv "${RUNNER_TEMP}/gitleaks" /usr/local/bin/gitleaks
+          gitleaks version
+          gitleaks detect --no-git --source . --verbose --redact --no-banner --exit-code 1
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            gitleaks detect --source . \
+              --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.sha }}" \
+              --verbose --redact --no-banner --exit-code 1
+          fi
 
       - name: Verify Apache-2.0 SPDX headers, zero holdout leaks, and doc standards
         run: |
