@@ -28,6 +28,7 @@ docs-readers = [
 ]
 dev = [
   "pytest>=8.0.0",
+  "ruff>=0.8.0",
 ]
 
 [project.scripts]
@@ -42,3 +43,11 @@ hussh_memory_core = ["agents/manifests/*.md", "agents/manifests/*.yaml", "memory
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]

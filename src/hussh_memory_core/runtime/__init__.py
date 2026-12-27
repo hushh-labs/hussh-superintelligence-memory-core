@@ -20,6 +20,20 @@ from .local_model import (
     assert_loopback_endpoint,
     build_optional_adk_bridge,
 )
+from .telemetry_adapter import (
+    ONE_MEMORY_MODELS,
+    ONE_MEMORY_OPERATIONS,
+    ONE_MEMORY_OUTCOMES,
+    ONE_MEMORY_PROVIDERS,
+    OneMemoryTelemetryEvent,
+    emit_one_memory_event,
+    execution_trace_to_one_memory_event,
+    local_benchmark_summary,
+    pipeline_result_to_one_memory_event,
+    safe_model_label,
+    safe_provider_label,
+    stage_telemetry_to_one_memory_event,
+)
 
 __all__ = [
     "ALLOWED_LOOPBACK_HOSTS",
@@ -32,9 +46,21 @@ __all__ = [
     "LocalModelPort",
     "LocalModelRefused",
     "ModelTurnOutput",
+    "ONE_MEMORY_MODELS",
+    "ONE_MEMORY_OPERATIONS",
+    "ONE_MEMORY_OUTCOMES",
+    "ONE_MEMORY_PROVIDERS",
+    "OneMemoryTelemetryEvent",
     "PersonalIntelligenceNode",
     "SYNTHESIS_SYSTEM_PROMPT",
     "TrustedComputerRelayWorker",
     "assert_loopback_endpoint",
     "build_optional_adk_bridge",
+    "emit_one_memory_event",
+    "execution_trace_to_one_memory_event",
+    "local_benchmark_summary",
+    "pipeline_result_to_one_memory_event",
+    "safe_model_label",
+    "safe_provider_label",
+    "stage_telemetry_to_one_memory_event",
 ]
