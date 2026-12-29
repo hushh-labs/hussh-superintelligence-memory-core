@@ -12,16 +12,17 @@ from pydantic import BaseModel, ConfigDict
 
 from ..pchp.scope_registry import HostWriter, MEMORY_WRITER, OWNER_WRITER, ReservedBranchRegistry
 from ..custody import CustodyRefused, OwnerKeyCustody
-from .cas import CasObjectStore, ObjectVersion
+from .cas import ABSENT, CasObjectStore, ObjectVersion
 from .contracts import (
+    NON_EXTERNALIZABLE_DOMAINS,
     NON_REQUESTABLE_PROJECTION_STATES,
     MemoryRefused,
     UnreadablePkmRecord,
     WikiClaim,
     WikiProjectionReceipt,
     WikiSourceRef,
+    WikiTombstone,
     mint_prefixed_id,
-    NON_EXTERNALIZABLE_DOMAINS,
     require_clean_value,
     validate_domain,
     validate_item_path,
@@ -67,6 +68,45 @@ class EncryptedPkmStore:
         self._superseded: dict[tuple[str, str], tuple[ObjectVersion, ObjectVersion]] = {}
         self._projection_receipts: dict[str, WikiProjectionReceipt] = {}
         self._claim_to_key: dict[str, tuple[str, str, str]] = {}
+        self._tombstones: dict[str, WikiTombstone] = {}
+        for path in store.list_keys("pkm_tombstones/"):
+            rel = path.removeprefix("pkm_tombstones/").removesuffix(".hce")
+            dom, _, ipath = rel.partition("/")
+            expected_id = self._doc_id(dom, ipath)
+            raw, _ = store.get_with_generation(path)
+            if raw is None:
+                continue
+            try:
+                opened = custody.open_durable_record(namespace="pkm_tombstone", object_path=path, blob=raw)
+            except CustodyRefused as exc:
+                raise MemoryRefused(exc.code, str(exc)) from exc
+            marker = WikiTombstone.model_validate_json(opened)
+            if marker.target_kind != "pkm" or marker.target_id != expected_id:
+                raise MemoryRefused("PKM_TOMBSTONE_MISMATCH", expected_id)
+            self._tombstones[expected_id] = marker
+            custody.block_erased_item(expected_id)
+
+    def _tombstone_path(self, domain: str, item_path: str) -> str:
+        return f"pkm_tombstones/{domain}/{item_path}.hce"
+
+    def _record_tombstone(self, domain: str, item_path: str, marker: WikiTombstone) -> None:
+        path = self._tombstone_path(domain, item_path)
+        _, ver = self.store.get_with_generation(path)
+        sealed = self.custody.seal_durable_record(
+            namespace="pkm_tombstone",
+            object_path=path,
+            plaintext=marker.model_dump_json().encode("utf-8"),
+        )
+        expected = ABSENT if ver.is_absent else ver
+        if self.store.put_if_generation(path, sealed, expected) is None:
+            raise MemoryRefused("PKM_TOMBSTONE_CONFLICT", marker.target_id)
+        self._tombstones[marker.target_id] = marker
+
+    def is_tombstoned(self, domain: str, item_path: str) -> bool:
+        return self._doc_id(domain, item_path) in self._tombstones
+
+    def tombstones(self) -> list[WikiTombstone]:
+        return list(self._tombstones.values())
 
     def _doc_id(self, domain: str, item_path: str) -> str:
         return f"pkm:{domain}:{item_path}"
@@ -278,7 +318,70 @@ class EncryptedPkmStore:
         if not self.store.delete(path, expected=generation):
             raise MemoryRefused("PKM_CAS_CONFLICT")
         self._superseded.pop((domain, item_path), None)
-        return self.custody.destroy_item_key(self._doc_id(domain, item_path))
+        doc_id = self._doc_id(domain, item_path)
+        shredded = self.custody.destroy_item_key(doc_id)
+        ts = _utc_now_iso()
+        marker = WikiTombstone(
+            tombstone_id=mint_prefixed_id("wtb", f"pkm:{doc_id}:{ts}".encode("utf-8")),
+            target_kind="pkm",
+            target_id=doc_id,
+            reason="owner_forget",
+            erased_at=ts,
+            shredded_key_slots=shredded,
+        )
+        self._record_tombstone(domain, item_path, marker)
+        return shredded
+
+    def downgrade_to_private(
+        self,
+        domain: str,
+        item_path: str,
+        *,
+        fallback_value: Any = None,
+        fallback_sources: tuple[WikiSourceRef, ...] = (),
+        reason: str = "reclassified_private",
+        writer: HostWriter = OWNER_WRITER,
+    ) -> PkmDocument:
+        """Atomically fence an existing or misclassified PKM leaf as local-only private."""
+        domain = validate_domain(domain, allow_internal=True)
+        item_path = validate_item_path(item_path)
+        self.registry.require_write(domain, item_path, writer)
+        if self.active_recipients and self.active_recipients(domain):
+            raise MemoryRefused("PKM_GRANT_PINNED")
+        doc, generation = self.get_document_with_generation(domain, item_path)
+        if doc is None:
+            if fallback_value is None or not fallback_sources:
+                raise MemoryRefused("PKM_DOCUMENT_NOT_FOUND", f"{domain}.{item_path}")
+            return self.put_document(
+                domain=domain,
+                item_path=item_path,
+                value=fallback_value,
+                source_refs=fallback_sources,
+                expected_generation=generation,
+                writer_authority="owner_direct",
+                writer=writer,
+                local_only=True,
+                projection_state="private_candidate",
+                exposure_eligibility=False,
+                conflict_flags=(reason,),
+            )
+        if doc.writer_authority == "specialist":
+            raise MemoryRefused("PKM_SPECIALIST_CONFLICT")
+        updated = doc.model_copy(
+            update={
+                "revision": doc.revision + 1,
+                "writer_authority": "owner_direct",
+                "approval_required": True,
+                "local_only": True,
+                "projection_state": "private_candidate",
+                "exposure_eligibility": False,
+                "conflict_flags": tuple(sorted(set(doc.conflict_flags) | {reason})),
+                "updated_at": _utc_now_iso(),
+            }
+        )
+        self._save_raw_doc(updated, expected=generation, writer=writer)
+        self._superseded.pop((domain, item_path), None)
+        return updated
 
     def attach_wiki_invalidation(self, wiki: EncryptedWikiLibrary) -> None:
         """Bind automatic staleness propagation when Wiki claims are superseded, retracted, or forgotten."""

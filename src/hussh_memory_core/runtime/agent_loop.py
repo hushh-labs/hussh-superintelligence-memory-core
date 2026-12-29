@@ -13,9 +13,10 @@ from pydantic import BaseModel, ConfigDict
 
 from ..agents import MemoryPipelineTurnResult, OperatingMemoryAgentPipeline
 from ..agents.contracts import SegmentedCommitOutcome
-from ..custody import OwnerKeyCustody
+from ..custody import CustodyRefused, OwnerKeyCustody
 from ..memory import (
     CasObjectStore,
+    DigestRankerPort,
     EncryptedBlobStore,
     EncryptedDeletionFenceStore,
     EncryptedPkmStore,
@@ -23,14 +24,22 @@ from ..memory import (
     InMemoryCasStore,
     MemoryDeletionFence,
     MemoryWriteBarrier,
+    RetrieverPort,
     WikiClaim,
     WikiMaintenanceRunner,
     WikiPageRevision,
     WikiProjectionReceipt,
     WikiSourceRef,
+    WikiTombstone,
     mint_prefixed_id,
 )
-from ..memory.contracts import WIKI_RETRIEVED_MAX_CHARS, MemoryRefused, require_clean_value
+from ..memory.contracts import (
+    WIKI_RETRIEVED_MAX_CHARS,
+    MemoryRefused,
+    require_clean_value,
+    validate_domain,
+    validate_item_path,
+)
 from ..memory.core_files import CoreChange, CoreProposal, EncryptedCoreFiles
 from ..memory.review import admit_chat_message
 from ..pchp import (
@@ -214,6 +223,45 @@ class CoreCapture:
         return bool(self.changes) and not self.committed
 
 
+@dataclass(frozen=True)
+class ReclassificationReceipt:
+    """Audit receipt returned after atomically downgrading a misclassified fact to private."""
+
+    domain: str
+    item_path: str
+    retracted_claim_ids: tuple[str, ...]
+    tombstone_ids: tuple[str, ...]
+    pkm_revision: int
+    local_only: bool
+    exposure_eligibility: bool
+    owner_recallable: bool
+
+
+def collect_durable_erased_items(
+    *, store: CasObjectStore, owner_id: str, master_key: bytes
+) -> frozenset[str]:
+    """Read durable CAS tombstones across Blobs, PKM, and Wiki pages for erase-wins keyring opening."""
+    probe = OwnerKeyCustody(owner_id=owner_id, master_key=master_key)
+    erased: set[str] = set()
+    for prefix, namespace in (
+        ("blob_tombstones/", "blob_tombstone"),
+        ("pkm_tombstones/", "pkm_tombstone"),
+        ("wiki/tombstones/", "wiki_tombstone"),
+    ):
+        for path in store.list_keys(prefix):
+            raw, _ = store.get_with_generation(path)
+            if raw is None:
+                continue
+            try:
+                opened = probe.open_durable_record(namespace=namespace, object_path=path, blob=raw)
+            except CustodyRefused:
+                continue
+            marker = WikiTombstone.model_validate_json(opened)
+            if marker.target_kind in {"blob", "pkm", "page"}:
+                erased.add(marker.target_id)
+    return frozenset(erased)
+
+
 class PersonalIntelligenceNode:
     """Single-owner personal intelligence kernel uniting encrypted Memory, PCHP Data Door, and Runtime."""
 
@@ -224,13 +272,23 @@ class PersonalIntelligenceNode:
         model: LocalModelPort,
         custody: OwnerKeyCustody | None = None,
         store: CasObjectStore | None = None,
+        retriever: RetrieverPort | None = None,
+        digest_ranker: DigestRankerPort | None = None,
+        auto_persist_keyring: bool = False,
     ) -> None:
         self.custody = custody or OwnerKeyCustody(owner_id=owner_id)
         self.store = store or InMemoryCasStore()
+        if auto_persist_keyring:
+            self.custody.bind_cas_keyring(self.store)
         self.blobs = EncryptedBlobStore(custody=self.custody, store=self.store)
         self.reserved_branches = ReservedBranchRegistry()
         self.wiki = EncryptedWikiLibrary(
-            custody=self.custody, store=self.store, blob_store=self.blobs, registry=self.reserved_branches
+            custody=self.custody,
+            store=self.store,
+            blob_store=self.blobs,
+            registry=self.reserved_branches,
+            retriever=retriever,
+            digest_ranker=digest_ranker,
         )
         self.pkm = EncryptedPkmStore(custody=self.custody, store=self.store, registry=self.reserved_branches)
         self.pkm.attach_wiki_invalidation(self.wiki)
@@ -247,6 +305,117 @@ class PersonalIntelligenceNode:
         )
         self.model = model
         self.memory_agents = OperatingMemoryAgentPipeline(model=model)
+
+    @classmethod
+    def open_in_cas(
+        cls,
+        *,
+        owner_id: str,
+        master_key: bytes,
+        store: CasObjectStore,
+        model: LocalModelPort,
+        retriever: RetrieverPort | None = None,
+        digest_ranker: DigestRankerPort | None = None,
+    ) -> PersonalIntelligenceNode:
+        """Open or initialize a node strictly from `master_key` + `CasObjectStore` with erase-wins fencing."""
+        erased = collect_durable_erased_items(store=store, owner_id=owner_id, master_key=master_key)
+        custody = OwnerKeyCustody.open_or_create_in_cas(
+            owner_id=owner_id,
+            master_key=master_key,
+            store=store,
+            extra_erased_items=erased,
+        )
+        return cls(
+            owner_id=owner_id,
+            model=model,
+            custody=custody,
+            store=store,
+            retriever=retriever,
+            digest_ranker=digest_ranker,
+            auto_persist_keyring=True,
+        )
+
+    def reclassify_to_private(
+        self,
+        *,
+        domain: str,
+        item_path: str,
+        reason: str = "reclassified_private",
+    ) -> ReclassificationReceipt:
+        """Atomically repair a misclassified ordinary fact into a strictly local-only private PKM leaf.
+
+        Enforces:
+        1. Fail closed if any active PCHP Data Door grant currently pins `domain` (`PKM_GRANT_PINNED`).
+        2. Preserve specialist authority guard (`PKM_SPECIALIST_CONFLICT`).
+        3. Retract and recompile every active Wiki claim targeting `(domain, item_path)` so it vanishes
+           from `hot_digest()`, `wiki.recall()`, and compiled Wiki Markdown while leaving sibling
+           ordinary claims on the same page intact.
+        4. CAS-downgrade the PKM record to `local_only=True`, `projection_state="private_candidate"`,
+           and `exposure_eligibility=False`, while keeping it discoverable via `recall_owner_facts()`.
+        """
+        self.write_barrier.await_settled()
+        domain = validate_domain(domain, allow_internal=True)
+        item_path = validate_item_path(item_path)
+        if self.data_door.active_recipient_count_for_domain(domain) > 0:
+            raise MemoryRefused("PKM_GRANT_PINNED", f"Revoke active grants on {domain} before reclassification")
+
+        existing_doc = self.pkm.get_document_optional(domain, item_path)
+        if existing_doc is not None and existing_doc.writer_authority == "specialist":
+            raise MemoryRefused("PKM_SPECIALIST_CONFLICT", f"{domain}.{item_path}")
+
+        linked_claims: list[tuple[str, WikiClaim]] = []
+        for page in self.wiki.list_pages():
+            for claim in page.claims:
+                if (
+                    claim.status == "active"
+                    and claim.target_domain == domain
+                    and claim.target_item_path == item_path
+                ):
+                    linked_claims.append((page.page_id, claim))
+
+        if existing_doc is None and not linked_claims:
+            raise MemoryRefused("PKM_DOCUMENT_NOT_FOUND", f"{domain}.{item_path}")
+
+        fallback_value: Any = None
+        fallback_sources: tuple[WikiSourceRef, ...] = ()
+        if linked_claims:
+            newest_claim = max((c for _, c in linked_claims), key=lambda c: (c.observed_at, c.claim_id))
+            fallback_value = (
+                newest_claim.structured_value
+                if newest_claim.structured_value is not None
+                else newest_claim.statement
+            )
+            fallback_sources = newest_claim.sources
+
+        retracted_ids: list[str] = []
+        tombstone_ids: list[str] = []
+        for page_id, claim in linked_claims:
+            tb = self.wiki.retract_claim(
+                page_id=page_id,
+                claim_id=claim.claim_id,
+                reason="reclassified_private",
+            )
+            retracted_ids.append(claim.claim_id)
+            tombstone_ids.append(tb.tombstone_id)
+
+        private_doc = self.pkm.downgrade_to_private(
+            domain,
+            item_path,
+            fallback_value=fallback_value,
+            fallback_sources=fallback_sources,
+            reason=reason,
+        )
+        self.write_barrier.record_direct_commit()
+        return ReclassificationReceipt(
+            domain=private_doc.domain,
+            item_path=private_doc.item_path,
+            retracted_claim_ids=tuple(retracted_ids),
+            tombstone_ids=tuple(tombstone_ids),
+            pkm_revision=private_doc.revision,
+            local_only=private_doc.local_only,
+            exposure_eligibility=private_doc.exposure_eligibility,
+            owner_recallable=private_doc.local_only and private_doc.projection_state == "private_candidate",
+        )
 
     def record_chat_memory_transition(
         self, *, previous_markdown: str | None, next_markdown: str | None

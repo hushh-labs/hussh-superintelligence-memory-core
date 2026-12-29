@@ -14,6 +14,7 @@ from .contracts import (
     WikiSourceRef,
     WikiTombstone,
     mint_prefixed_id,
+    sanitize_recalled_value,
     strip_secret_spans,
 )
 from .maintenance import (
@@ -24,6 +25,17 @@ from .maintenance import (
     normalize_statement_fingerprint,
 )
 from .pkm import EncryptedPkmStore, PkmDocument
+from .retrieval import (
+    NON_RECALLABLE_BLOB_TAGS,
+    DigestRankerPort,
+    KeywordBaselineRetriever,
+    RecencyPriorityDigestRanker,
+    RetrievalBenchmarkCase,
+    RetrievalBenchmarkReport,
+    RetrieverPort,
+    evaluate_retriever_baseline,
+    tokenize_recall_text,
+)
 from .review import (
     CHAT_MESSAGE_MAX_CHARS,
     MAX_DELETION_FENCE_ENTRIES,
@@ -57,6 +69,7 @@ __all__ = [
     "CHAT_MESSAGE_MAX_CHARS",
     "CasObjectStore",
     "DeletionFenceEntry",
+    "DigestRankerPort",
     "EncryptedBlobStore",
     "EncryptedDeletionFenceStore",
     "EncryptedPkmStore",
@@ -65,6 +78,7 @@ __all__ = [
     "ForgetOutcomeCode",
     "ForgetPropagationResult",
     "InMemoryCasStore",
+    "KeywordBaselineRetriever",
     "MAX_DELETION_FENCE_ENTRIES",
     "MEMORY_FACT_MAX_CHARS",
     "MEMORY_REVIEW_MAX_OPS",
@@ -76,11 +90,16 @@ __all__ = [
     "MemoryReviewSink",
     "MemoryWriteBarrier",
     "NON_EXTERNALIZABLE_DOMAINS",
+    "NON_RECALLABLE_BLOB_TAGS",
     "NON_REQUESTABLE_PROJECTION_STATES",
     "NOTHING_TO_SAVE",
     "ObjectVersion",
     "PKM_MEMORY_PROPOSAL_TYPE",
     "PkmDocument",
+    "RecencyPriorityDigestRanker",
+    "RetrievalBenchmarkCase",
+    "RetrievalBenchmarkReport",
+    "RetrieverPort",
     "ReviewOutcome",
     "ReviewReason",
     "WIKI_HOT_MAX_CHARS",
@@ -95,10 +114,13 @@ __all__ = [
     "apply_transactional_memory_review",
     "build_review_sink",
     "compute_next_deletion_fence",
+    "evaluate_retriever_baseline",
     "extract_blob_text_and_rows",
     "is_memory_markdown_empty",
     "mint_prefixed_id",
     "normalize_statement_fingerprint",
     "render_wiki_page_markdown",
+    "sanitize_recalled_value",
     "strip_secret_spans",
+    "tokenize_recall_text",
 ]
