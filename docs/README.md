@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/docs-hub-hero-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/docs-hub-hero-light.png" />
+    <img alt="hussh Memory Docs: Start from zero. Build on local custody." src="assets/brand/docs-hub-hero-light.png" width="100%" />
+  </picture>
+</p>
+
 # Documentation Hub
 
 [Repository Root](../README.md) · [hussh One Monorepo](https://github.com/hushh-labs/hushh-research) · [hussh.si](https://www.hussh.si) · [wiki.hussh.si](https://wiki.hussh.si)
@@ -33,13 +41,16 @@ src/hussh_memory_core/
 │   ├── manifests/      # Shared pkm_memory_kernel.v3.md + 6 canonical operating agent YAML manifests
 │   ├── contracts.py    # Typed Pydantic contracts, strict JSON Schemas, manifest loader, MemoryPipelinePort
 │   └── pipeline.py     # OperatingMemoryAgentPipeline (4-stage PKM + Chat Memory + STM)
-├── custody.py          # HCE1 per-item HKDF-SHA256 + AES-256-GCM encryption and O(1) key shredding
+├── custody.py          # HCE1 per-item HKDF-SHA256 + AES-256-GCM custody, write-ahead CAS keyring, and O(1) key shredding
 ├── memory/
-│   ├── cas.py          # In-memory and filesystem content-addressed object stores
+│   ├── cas.py          # In-memory and filesystem compare-and-swap object stores
 │   ├── contracts.py    # Typed schemas, prefixed IDs, non-externalizable domains, secret sanitizer
-│   ├── blobs.py        # Unified EncryptedBlobStore (files, connector:*, wiki) + forget_blob
-│   ├── wiki.py         # Personal Wiki Autowriter, global supersession, hot.md, active recall
-│   ├── pkm.py          # Schema-flexible nested NoSQL PKM store, CAS revisions, sensitivity & conflict guards
+│   ├── secret_patterns.py # Shared write-boundary credential, card, Aadhaar, and IBAN span detector
+│   ├── core_files.py   # Encrypted Core Files (soul.md, identity.md, style.md, memory.md) overrides and review
+│   ├── blobs.py        # Unified EncryptedBlobStore (files, connector:*, wiki) + durable CAS blob tombstones
+│   ├── retrieval.py    # Pluggable RetrieverPort, DigestRankerPort, raw-blob secret screening, and Recall@K evals
+│   ├── wiki.py         # Personal Wiki Autowriter, global supersession, recency-ranked hot.md, durable tombstones
+│   ├── pkm.py          # Schema-flexible nested NoSQL PKM store, CAS revisions, durable tombstones, private downgrade
 │   ├── review.py       # RYOW write barrier, encrypted deletion-fence hydration, AdditiveOnlyReviewSink, long-paste & empty-memory contracts
 │   └── maintenance.py  # WikiMaintenanceRunner: dedup, hot.md lint, 5-outcome forget propagation
 ├── pchp/
@@ -49,9 +60,11 @@ src/hussh_memory_core/
 │   └── puppy_relay.py  # Track B X25519 + HKDF-SHA256 + AES-256-GCM relay with incarnation-epoch binding & 1008 device refusal
 ├── runtime/
 │   ├── local_model.py  # Loopback-only LocalModelPort, LM Studio JSON Schema client, optional ADK bridge
-│   └── agent_loop.py   # PersonalIntelligenceNode uniting Memory Agents, Maintenance, Custody, and PCHP
+│   ├── telemetry_adapter.py # Zero-PII structured telemetry adapter aligned with hussh One memory events
+│   └── agent_loop.py   # PersonalIntelligenceNode uniting Memory Agents, atomic reclassify_to_private, Custody, and PCHP
 ├── harness/
 │   ├── conformance.py  # 20-gate Layer-1 conformance, Peak RSS / Track A budget, per-agent T_model/T_commit
+│   ├── runtime_profiles.py # Dual Desktop Local Model + Completely Offline air-gapped runtime-profile harness
 │   └── blind_judge.py  # Layer-2 shuffled blind review queue, planted controls, VOID scoring rules
-└── cli.py              # hussh-memory CLI (conformance, agents-bench, demo, inspect, judge-issue, judge-score)
+└── cli.py              # hussh-memory CLI (conformance, agents-bench, profiles-bench, demo, inspect, judge-issue, judge-score)
 ```

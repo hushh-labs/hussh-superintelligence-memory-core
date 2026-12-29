@@ -28,10 +28,10 @@
 ## Source Modules
 
 - [src/hussh_memory_core/agents/](src/hussh_memory_core/agents/): `manifests/` (`pkm_memory_kernel.v3.md` + 6 operating YAML manifests), `contracts.py` (`MemoryPipelinePort`, typed Pydantic models & JSON Schemas), and `pipeline.py` (`OperatingMemoryAgentPipeline`).
-- [src/hussh_memory_core/custody.py](src/hussh_memory_core/custody.py): Per-item HKDF-SHA256 + AES-256-GCM envelope custody (`HCE1`) and O(1) key shredding.
-- [src/hussh_memory_core/memory/](src/hussh_memory_core/memory/): `cas.py`, `contracts.py`, `blobs.py`, `wiki.py`, `pkm.py`, `review.py` (RYOW barrier, encrypted deletion-fence hydration, `AdditiveOnlyReviewSink`), and `maintenance.py` (`WikiMaintenanceRunner`).
+- [src/hussh_memory_core/custody.py](src/hussh_memory_core/custody.py): Per-item HKDF-SHA256 + AES-256-GCM envelope custody (`HCE1`), write-ahead sealed CAS keyring with monotonic epoch anti-resurrection, and O(1) key shredding.
+- [src/hussh_memory_core/memory/](src/hussh_memory_core/memory/): `cas.py`, `contracts.py`, `secret_patterns.py`, `core_files.py`, `blobs.py` (durable CAS blob tombstones), `retrieval.py` (`RetrieverPort`, `DigestRankerPort`, raw-blob secret screening, Recall@K evals), `wiki.py`, `pkm.py` (durable CAS PKM tombstones, private downgrade), `review.py` (RYOW barrier, encrypted deletion-fence hydration, `AdditiveOnlyReviewSink`), and `maintenance.py` (`WikiMaintenanceRunner`).
 - [src/hussh_memory_core/pchp/](src/hussh_memory_core/pchp/): `scope_registry.py` (PCHP tiers + `ReservedBranchRegistry`), `ledger.py`, `data_door.py`, and `puppy_relay.py` (incarnation-epoch binding & hard `1008` device-role refusal).
-- [src/hussh_memory_core/runtime/](src/hussh_memory_core/runtime/): `local_model.py` (`LmStudioLoopbackModel` + optional Google ADK `BaseLlm` bridge) and `agent_loop.py`.
-- [src/hussh_memory_core/harness/](src/hussh_memory_core/harness/): `conformance.py` and `blind_judge.py`.
-- [src/hussh_memory_core/cli.py](src/hussh_memory_core/cli.py): `hussh-memory` CLI (`conformance`, `agents-bench`, `demo`, `inspect`, `judge-issue`, `judge-score`).
+- [src/hussh_memory_core/runtime/](src/hussh_memory_core/runtime/): `local_model.py` (`LmStudioLoopbackModel` + optional Google ADK `BaseLlm` bridge), `telemetry_adapter.py`, and `agent_loop.py` (`PersonalIntelligenceNode`, `reclassify_to_private`, `open_in_cas`).
+- [src/hussh_memory_core/harness/](src/hussh_memory_core/harness/): `conformance.py`, `runtime_profiles.py` (Desktop Local Model + Completely Offline air-gapped profiles), and `blind_judge.py`.
+- [src/hussh_memory_core/cli.py](src/hussh_memory_core/cli.py): `hussh-memory` CLI (`conformance`, `agents-bench`, `profiles-bench`, `demo`, `inspect`, `judge-issue`, `judge-score`).
 - [tests/](tests/): Boundary, operating memory agents, cryptographic erasure, PCHP, Puppy Relay, conformance, and blind-judge negative-control tests.
