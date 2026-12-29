@@ -117,4 +117,18 @@ hussh-memory inspect --store-dir .local_store/live_demo
 # 4. Layer-2 blind review-queue issuance & verdict scoring
 hussh-memory judge-issue --queue-dir .eval_runs/queue --seal-path .eval_runs/external.seal.json --lmstudio-model google/gemma-4-12b
 hussh-memory judge-score --queue-dir .eval_runs/queue --seal-path .eval_runs/external.seal.json --verdicts .eval_runs/verdicts.jsonl
+
+# 5. Dual runtime-profile verification: Desktop Local Model + Completely Offline Air-Gapped On-Device
+hussh-memory profiles-bench --profile both
+hussh-memory profiles-bench --profile desktop --lmstudio-model google/gemma-4-12b --base-url http://127.0.0.1:1234/v1
+hussh-memory profiles-bench --profile offline
 ```
+
+## 5. Dual Runtime-Profile Verification (Desktop Local Model + Completely Offline)
+
+Beyond the 20-gate Layer-1 conformance floor, `hussh-memory profiles-bench` exercises the two hardest local deployment topologies end to end on a real filesystem CAS store:
+
+| Profile | Command | Verified End-to-End Guarantees |
+| :--- | :--- | :--- |
+| **Desktop Local Model (`desktop_local_model`)** | `hussh-memory profiles-bench --profile desktop` | Loopback-only guard (`127.0.0.1` / `localhost` / `::1`), Track B Sealed Puppy Relay (`X25519 + AES-256-GCM`), cold filesystem reopen with zero manual snapshot files, 4-stage sensitivity isolation, and atomic `reclassify_to_private` |
+| **Completely Offline On-Device (`completely_offline`)** | `hussh-memory profiles-bench --profile offline` | Process-level `AirGapNetworkGuard` (with verified negative control proving outbound sockets fail closed), `0` network egress attempts, raw-blob recall secret redaction and zero-oracle probing, recency-ranked `hot_digest()` overflow survival, durable Blob/PKM tombstones across cold restart, stale pre-erasure keyring snapshot anti-resurrection defense, pluggable `RetrieverPort` Recall@K/MRR baseline, and Track A `<= 3.5 GB` Peak RSS ceiling |

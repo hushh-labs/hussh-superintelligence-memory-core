@@ -62,7 +62,9 @@ pytest -q
 python3 scripts/verify_doc_brand.py
 hussh-memory conformance
 hussh-memory agents-bench
+hussh-memory profiles-bench --profile both
 # Plus live resident model checks whenever LM Studio is active on 127.0.0.1:1234:
 hussh-memory conformance --lmstudio-model <resident-model-id>
 hussh-memory agents-bench --lmstudio-model <resident-model-id>
+hussh-memory profiles-bench --profile desktop --lmstudio-model <resident-model-id>
 ```

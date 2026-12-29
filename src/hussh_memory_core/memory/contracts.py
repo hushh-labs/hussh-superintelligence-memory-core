@@ -75,6 +75,46 @@ class UnreadablePkmRecord(MemoryRefused):
     """An occupied PKM key whose contents cannot be trusted."""
 
 
+def sanitize_recalled_value(value: object) -> tuple[object, int]:
+    """Redact credentials and card numbers from recalled raw blob structures without mutating input."""
+    if isinstance(value, dict):
+        sanitized_dict: dict[object, object] = {}
+        hits = 0
+        for key, child in value.items():
+            clean_key, k_hits = sanitize_recalled_value(key)
+            clean_child, c_hits = sanitize_recalled_value(child)
+            hits += k_hits + c_hits
+            if isinstance(key, str) and isinstance(clean_child, (str, int)) and not isinstance(clean_child, bool):
+                combined = f"{key.replace('_', ' ')}: {clean_child}"
+                _, pair_hits = strip_secret_spans(combined)
+                if pair_hits > 0:
+                    clean_child = REDACTED
+                    hits += pair_hits
+            sanitized_dict[clean_key] = clean_child
+        return sanitized_dict, hits
+    if isinstance(value, list):
+        out_list: list[object] = []
+        hits = 0
+        for item in value:
+            clean_item, i_hits = sanitize_recalled_value(item)
+            out_list.append(clean_item)
+            hits += i_hits
+        return out_list, hits
+    if isinstance(value, tuple):
+        out_tuple: list[object] = []
+        hits = 0
+        for item in value:
+            clean_item, i_hits = sanitize_recalled_value(item)
+            out_tuple.append(clean_item)
+            hits += i_hits
+        return tuple(out_tuple), hits
+    if isinstance(value, int) and not isinstance(value, bool) and is_card_number(value):
+        return REDACTED, 1
+    if isinstance(value, str):
+        return strip_secret_spans(value)
+    return value, 0
+
+
 def require_clean_value(value: object) -> None:
     """Reject credential spans in JSON leaves and object keys before persistence."""
     if isinstance(value, dict):
@@ -202,9 +242,9 @@ class WikiTombstone(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     tombstone_id: str
-    target_kind: Literal["blob", "page", "claim"]
+    target_kind: Literal["blob", "page", "claim", "pkm"]
     target_id: str
-    reason: Literal["owner_forget", "superseded", "retracted", "source_deleted"]
+    reason: Literal["owner_forget", "superseded", "retracted", "source_deleted", "reclassified_private"]
     erased_at: str
     shredded_key_slots: int = 0
 

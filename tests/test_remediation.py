@@ -673,9 +673,13 @@ def test_source_forget_retracts_dependent_wiki_and_blocks_reingestion(tmp_path):
     assert res.invalidated_pkm_docs == 1 and "shredded_blob" in res.outcomes
     n = reopen(n, tmp_path)
     assert not n.pkm.list_documents(eligible_only=True) and not n.wiki.recall("Example")
-    with pytest.raises(CustodyRefused) as err:
+    assert n.blobs.is_tombstoned(b.blob_id)
+    with pytest.raises(MemoryRefused) as err:
         n.blobs.put_blob(**data)
-    assert err.value.code == "CUSTODY_KEY_ERASED"
+    assert err.value.code == "BLOB_TOMBSTONED"
+    with pytest.raises(CustodyRefused) as cust_err:
+        n.custody.current_epoch(b.blob_id)
+    assert cust_err.value.code == "CUSTODY_KEY_ERASED"
 
 
 @pytest.mark.parametrize("answer", [1, "yes", None, False])

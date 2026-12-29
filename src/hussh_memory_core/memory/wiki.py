@@ -3,16 +3,15 @@
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from ..pchp.scope_registry import MEMORY_WRITER, ReservedBranchRegistry
 from ..custody import CustodyRefused, OwnerKeyCustody
-from .blobs import EncryptedBlobStore
+from ..pchp.scope_registry import MEMORY_WRITER, ReservedBranchRegistry
+from .blobs import BlobView, EncryptedBlobStore
 from .cas import ABSENT, CasObjectStore
 from .contracts import (
     MAX_CLAIM_CHARS,
@@ -29,6 +28,12 @@ from .contracts import (
     validate_domain,
     validate_item_path,
     validate_page_id,
+)
+from .retrieval import (
+    DigestRankerPort,
+    KeywordBaselineRetriever,
+    RecencyPriorityDigestRanker,
+    RetrieverPort,
 )
 
 
@@ -123,28 +128,47 @@ class EncryptedWikiLibrary:
         store: CasObjectStore,
         blob_store: EncryptedBlobStore,
         registry: ReservedBranchRegistry | None = None,
+        retriever: RetrieverPort | None = None,
+        digest_ranker: DigestRankerPort | None = None,
     ) -> None:
         self.custody = custody
         self.store = store
         self.blob_store = blob_store
         self.registry = registry or ReservedBranchRegistry()
+        self.retriever: RetrieverPort = retriever or KeywordBaselineRetriever()
+        self.digest_ranker: DigestRankerPort = digest_ranker or RecencyPriorityDigestRanker()
         self._tombstones: dict[str, WikiTombstone] = {}
         for path in store.list_keys("wiki/tombstones/"):
             target = path.removeprefix("wiki/tombstones/").removesuffix(".hce")
             raw, _ = store.get_with_generation(path)
-            opened = custody.open(namespace="wiki_tombstone", item_id=f"tombstone:{target}",
-                                  object_path=path, blob=raw)
+            if raw is None:
+                continue
+            try:
+                opened = custody.open_durable_record(namespace="wiki_tombstone", object_path=path, blob=raw)
+            except CustodyRefused:
+                # Backwards compatibility for pre-hardening stores that sealed tombstones under per-item DEKs.
+                opened = custody.open(
+                    namespace="wiki_tombstone",
+                    item_id=f"tombstone:{target}",
+                    object_path=path,
+                    blob=raw,
+                )
             marker = WikiTombstone.model_validate_json(opened)
             if marker.target_id != target:
                 raise MemoryRefused("WIKI_TOMBSTONE_MISMATCH")
             self._tombstones[target] = marker
+            if marker.target_kind == "page":
+                custody.block_erased_item(target)
         self._on_claim_invalidated: list[Any] = []
 
     def _record_tombstone(self, marker: WikiTombstone) -> None:
         target = marker.target_id
         path = f"wiki/tombstones/{target}.hce"
-        sealed = self.custody.seal(namespace="wiki_tombstone", item_id=f"tombstone:{target}",
-                                   object_path=path, plaintext=marker.model_dump_json().encode())
+        sealed = self.custody.seal_durable_record(
+            namespace="wiki_tombstone",
+            object_path=path,
+            plaintext=marker.model_dump_json().encode("utf-8"),
+        )
         if self.store.put_if_generation(path, sealed, ABSENT) is None:
             raise MemoryRefused("WIKI_TOMBSTONE_CONFLICT")
         self._tombstones[target] = marker
@@ -416,7 +440,14 @@ class EncryptedWikiLibrary:
 
         return tombstone
 
-    def retract_claim(self, page_id: str, claim_id: str, *, erased_at: str | None = None) -> WikiTombstone:
+    def retract_claim(
+        self,
+        page_id: str,
+        claim_id: str,
+        *,
+        erased_at: str | None = None,
+        reason: Literal["retracted", "reclassified_private"] = "retracted",
+    ) -> WikiTombstone:
         """Retract a specific claim on a page and mark downstream projections stale."""
         validate_page_id(page_id)
         validate_claim_id(claim_id)
@@ -434,7 +465,7 @@ class EncryptedWikiLibrary:
                     # Legacy heads predate persisted markers. Do not edit the page again.
                     marker = WikiTombstone(
                         tombstone_id=mint_prefixed_id("wtb", f"claim:{claim_id}:{page.updated_at}".encode()),
-                        target_kind="claim", target_id=claim_id, reason="retracted", erased_at=page.updated_at,
+                        target_kind="claim", target_id=claim_id, reason=reason, erased_at=page.updated_at,
                     )
                     self._record_tombstone(marker)
                     return marker
@@ -456,7 +487,7 @@ class EncryptedWikiLibrary:
 
         next_rev = page.revision + 1
         for hook in self._on_claim_invalidated:
-            hook(page_id=page_id, claim_id=claim_id, page_revision=next_rev, reason="retracted")
+            hook(page_id=page_id, claim_id=claim_id, page_revision=next_rev, reason=reason)
         active_statements = [c.statement for c in new_claims if c.status == "active"]
         tldr = " ".join(active_statements)[:580] or page.title
         md = render_wiki_page_markdown(
@@ -489,7 +520,7 @@ class EncryptedWikiLibrary:
             tombstone_id=mint_prefixed_id("wtb", f"claim:{claim_id}:{ts}".encode("utf-8")),
             target_kind="claim",
             target_id=claim_id,
-            reason="retracted",
+            reason=reason,
             erased_at=ts,
             shredded_key_slots=0,
         )
@@ -497,20 +528,35 @@ class EncryptedWikiLibrary:
         return tombstone
 
     def hot_digest(self) -> str:
-        """Bounded `<= 8,000` char active summary of current Personal Wiki knowledge."""
+        """Bounded `<= 8,000` char active summary ordered by `digest_ranker` (default: recency/priority)."""
         chunks: list[str] = []
         total = 0
-        for page in self.list_pages():
-            active = [c for c in page.claims if c.status == "active"]
+        for page in self.digest_ranker.rank_pages(self.list_pages()):
+            active = sorted(
+                (c for c in page.claims if c.status == "active"),
+                key=lambda c: (c.observed_at, c.claim_id),
+                reverse=True,
+            )
             if not active:
                 continue
-            block = f"## {page.title} ({page.folder})\n" + "\n".join(
-                f"- {c.topic_key}: {c.statement} [{c.claim_id}]" for c in active
-            )
-            if total + len(block) + 2 > WIKI_HOT_MAX_CHARS:
-                break
+            header = f"## {page.title} ({page.folder})"
+            sep_len = 2 if chunks else 0
+            remaining = WIKI_HOT_MAX_CHARS - total - sep_len
+            if remaining <= len(header) + 1:
+                continue
+            lines = [header]
+            block_len = len(header)
+            for claim in active:
+                line = f"- {claim.topic_key}: {claim.statement} [{claim.claim_id}]"
+                if block_len + 1 + len(line) > remaining:
+                    continue
+                lines.append(line)
+                block_len += 1 + len(line)
+            if len(lines) == 1:
+                continue
+            block = "\n".join(lines)
             chunks.append(block)
-            total += len(block) + 2
+            total += sep_len + len(block)
         return "\n\n".join(chunks)
 
     def restated_messages(self) -> dict[str, str]:
@@ -528,65 +574,24 @@ class EncryptedWikiLibrary:
         }
 
     def recall(self, query: str, *, include_historical: bool = False) -> list[dict[str, Any]]:
-        """Rank active (or historical) claims + unified non-wiki blobs matching `query`."""
-        q_tokens = _tokenize(query)
-        results: list[tuple[int, dict[str, Any]]] = []
-        budget = 0
-
-        for page in self.list_pages():
-            for claim in page.claims:
-                if claim.status == "retracted" or claim.claim_id in self._tombstones:
-                    continue
-                if not include_historical and claim.status != "active":
-                    continue
-                haystack = _tokenize(f"{page.title} {page.folder} {claim.topic_key} {claim.statement}")
-                # The latest source sentence may mention only the change. Search the
-                # same projection we return, subject to the claim visibility checks above.
-                if claim.structured_value is not None:
-                    haystack.update(_tokenize(json.dumps(claim.structured_value, ensure_ascii=False)))
-                overlap = len(q_tokens & haystack) if q_tokens else 1
-                if overlap == 0 and q_tokens:
-                    continue
-                entry = {
-                    "kind": "wiki_claim",
-                    "page_id": page.page_id,
-                    "compiled_blob_id": page.compiled_blob_id,
-                    "claim_id": claim.claim_id,
-                    "topic_key": claim.topic_key,
-                    "statement": claim.statement,
-                    "structured_value": claim.structured_value,
-                    "status": claim.status,
-                    "superseded_by": claim.superseded_by,
-                    "sources": [s.model_dump(mode="json") for s in claim.sources],
-                }
-                serialized_len = len(json.dumps(entry))
-                if budget + serialized_len <= WIKI_RETRIEVED_MAX_CHARS:
-                    results.append((overlap, entry))
-                    budget += serialized_len
-
+        """Rank active (or historical) claims + screened raw blobs via `self.retriever`."""
+        pages = self.list_pages()
+        blob_views: list[BlobView] = []
         for desc in self.blob_store.list_blobs():
-            if desc.origin == "wiki" or "private_turn_source" in desc.tags:
+            if desc.origin == "wiki":
                 continue
-            view = self.blob_store.get_blob(desc.blob_id)
-            haystack = _tokenize(f"{desc.filename} {' '.join(desc.tags)} {view.text}")
-            overlap = len(q_tokens & haystack) if q_tokens else 1
-            if overlap == 0 and q_tokens:
+            try:
+                blob_views.append(self.blob_store.get_blob(desc.blob_id))
+            except MemoryRefused:
                 continue
-            entry = {
-                "kind": "blob_object",
-                "blob_id": desc.blob_id,
-                "origin": desc.origin,
-                "filename": desc.filename,
-                "excerpt": view.text[:600],
-                "structured_rows": list(view.structured_rows[:10]),
-            }
-            serialized_len = len(json.dumps(entry))
-            if budget + serialized_len <= WIKI_RETRIEVED_MAX_CHARS:
-                results.append((overlap, entry))
-                budget += serialized_len
-
-        results.sort(key=lambda pair: pair[0], reverse=True)
-        return [item for _, item in results]
+        return self.retriever.recall(
+            query,
+            pages=pages,
+            blobs=blob_views,
+            tombstoned_claim_ids=frozenset(self._tombstones.keys()),
+            include_historical=include_historical,
+            max_chars=WIKI_RETRIEVED_MAX_CHARS,
+        )
 
     def tombstones(self) -> list[WikiTombstone]:
         return list(self._tombstones.values())

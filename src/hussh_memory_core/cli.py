@@ -15,6 +15,9 @@ from .harness import (
     CandidateQueueItem,
     VerdictRecord,
     issue_blind_review_queue,
+    run_completely_offline_profile,
+    run_desktop_local_model_profile,
+    run_dual_runtime_profiles,
     run_layer1_conformance,
     score_blind_review_queue,
 )
@@ -318,6 +321,21 @@ def cmd_agents_bench(args: argparse.Namespace) -> int:
     return 0 if maint.healthy else 1
 
 
+def cmd_profiles_bench(args: argparse.Namespace) -> int:
+    model = _select_model(args.lmstudio_model, args.base_url)
+    if args.profile == "desktop":
+        report = run_desktop_local_model_profile(model=model)
+        ok = bool(report["passed"])
+    elif args.profile == "offline":
+        report = run_completely_offline_profile()
+        ok = bool(report["passed"])
+    else:
+        report = run_dual_runtime_profiles(model=model)
+        ok = bool(report["all_profiles_passed"])
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="hussh-memory",
@@ -373,6 +391,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_ab.add_argument("--verbose", action="store_true", help="Include sensitive stage outcomes in stdout.")
     p_ab.set_defaults(func=cmd_agents_bench)
+
+    p_prof = sub.add_parser(
+        "profiles-bench",
+        help="Run the Desktop Local Model and Completely Offline air-gapped runtime-profile evaluations.",
+    )
+    p_prof.add_argument(
+        "--profile",
+        choices=("both", "desktop", "offline"),
+        default="both",
+        help="Runtime profile(s) to evaluate.",
+    )
+    p_prof.add_argument("--lmstudio-model", default="", help="Optional resident LM Studio model ID for desktop profile.")
+    p_prof.add_argument("--base-url", default="http://127.0.0.1:1234/v1", help="Loopback LM Studio URL.")
+    p_prof.set_defaults(func=cmd_profiles_bench)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

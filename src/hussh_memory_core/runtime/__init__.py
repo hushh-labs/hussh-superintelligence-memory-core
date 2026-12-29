@@ -8,7 +8,9 @@ from .agent_loop import (
     ExecutionTrace,
     HandshakeAnswerResult,
     PersonalIntelligenceNode,
+    ReclassificationReceipt,
     TrustedComputerRelayWorker,
+    collect_durable_erased_items,
 )
 from .local_model import (
     ALLOWED_LOOPBACK_HOSTS,
@@ -52,10 +54,12 @@ __all__ = [
     "ONE_MEMORY_PROVIDERS",
     "OneMemoryTelemetryEvent",
     "PersonalIntelligenceNode",
+    "ReclassificationReceipt",
     "SYNTHESIS_SYSTEM_PROMPT",
     "TrustedComputerRelayWorker",
     "assert_loopback_endpoint",
     "build_optional_adk_bridge",
+    "collect_durable_erased_items",
     "emit_one_memory_event",
     "execution_trace_to_one_memory_event",
     "local_benchmark_summary",
