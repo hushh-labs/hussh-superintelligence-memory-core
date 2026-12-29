@@ -20,15 +20,25 @@
 
 **hussh Superintelligence Memory Core** (`Apache-2.0`) is the open Python memory engine and evaluation harness behind **[hussh One](https://github.com/hushh-labs/hushh-research)**. Researchers, security auditors, and model builders use it to test how compact on-device models organize personal information, protect sensitive details, and answer consent-gated requests with zero cloud calls.
 
+## What Memory Core Builds Locally
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/memory-ecosystem-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/memory-ecosystem-light.png" />
+    <img alt="What hussh Memory Core builds locally: Six Operating Agents, HCE1 Local Custody, Explicit Consent Door, Offline and Desktop Harness" src="docs/assets/brand/memory-ecosystem-light.png" width="100%" />
+  </picture>
+</p>
+
 ## How It Works
 
-Every piece of personal information moves through three clear stages on your own hardware: **Organize**, **Protect**, and **Share & Verify**.
+Every piece of personal information moves through three clear custody layers on your own hardware: **Organize & Screen**, **Protect & Erase**, and **Share & Verify**.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/memory-architecture-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/memory-architecture-light.png" />
-    <img alt="hussh Memory Core three stages: Organize, Protect, and Share & Verify" src="docs/assets/brand/memory-architecture-light.png" width="100%" />
+    <img alt="How hussh Memory Core protects your information across Organize and Screen, Protect and Erase, and Share and Verify" src="docs/assets/brand/memory-architecture-light.png" width="100%" />
   </picture>
 </p>
 
@@ -91,8 +101,9 @@ pip install -e ".[dev]"
 # 2. Verify all 20 encryption, memory-agent, and consent checks
 hussh-memory conformance
 
-# 3. Benchmark all 6 memory agents and inspect an encrypted store
+# 3. Benchmark all 6 memory agents, dual Desktop/Offline profiles, and inspect an encrypted store
 hussh-memory agents-bench
+hussh-memory profiles-bench --profile both
 hussh-memory demo --store-dir .local_store/demo_arjun
 hussh-memory inspect --store-dir .local_store/demo_arjun
 ```
@@ -147,7 +158,7 @@ Modern smartphones (8 GB to 12 GB iOS devices and 12 GB to 16 GB Android flagshi
 2. Read [llms.txt](llms.txt) for a one-hop machine discovery index of canonical guides and source modules.
 3. Frozen seams (never weaken or bypass): `custody.py`, `memory/` encryption/CAS/tombstone/maintenance contracts, `pchp/` fail-closed scope registry, `HFG:` token verification, hash-chained Transparency Log, `PuppyRelayEndpoint`, `assert_loopback_endpoint`, and `harness/` 20-gate + `VOID` blind judge rules.
 4. Open innovation seams: local model adapters (`LocalModelPort`), quantization/LoRA/distillation, grammar-constrained decoding, and decomposed vs. fused `MemoryPipelinePort` execution.
-5. Pass every local gate before pushing (`pytest -q`, `python3 scripts/verify_doc_brand.py`, `hussh-memory conformance`, `hussh-memory agents-bench`, plus live LM Studio verification against a resident model when touching runtime, prompt, or schema code).
+5. Pass every local gate before pushing (`pytest -q`, `python3 scripts/verify_doc_brand.py`, `hussh-memory conformance`, `hussh-memory agents-bench`, `hussh-memory profiles-bench --profile both`, plus live LM Studio verification against a resident model when touching runtime, prompt, or schema code).
 
 </details>
 
