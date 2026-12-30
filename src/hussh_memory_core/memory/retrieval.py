@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from .contracts import WIKI_RETRIEVED_MAX_CHARS, sanitize_recalled_value, strip_secret_spans
+from .secret_patterns import REDACTED
 
 if TYPE_CHECKING:
     from .blobs import BlobView
@@ -60,14 +61,19 @@ class RecencyPriorityDigestRanker:
         pinned_folders: frozenset[str] = frozenset(),
         pinned_page_ids: frozenset[str] = frozenset(),
     ) -> None:
-        self.pinned_folders = frozenset(f.strip().lower() for f in pinned_folders)
-        self.pinned_page_ids = frozenset(pinned_page_ids)
+        self.pinned_folders = frozenset(f.strip().strip("/").lower() for f in pinned_folders if f.strip().strip("/"))
+        self.pinned_page_ids = frozenset(pid.strip() for pid in pinned_page_ids)
 
     def rank_pages(self, pages: Sequence[WikiPageRevision]) -> list[WikiPageRevision]:
         def sort_key(page: WikiPageRevision) -> tuple[int, str, int, str, str]:
             active = [c for c in page.claims if c.status == "active"]
             newest_ts = max((c.observed_at for c in active), default=page.updated_at)
-            is_pinned = int(page.page_id in self.pinned_page_ids or page.folder.lower() in self.pinned_folders)
+            folder = page.folder.strip().strip("/").lower()
+            is_pinned = int(
+                page.page_id in self.pinned_page_ids
+                or folder in self.pinned_folders
+                or any(folder.startswith(pin + "/") for pin in self.pinned_folders)
+            )
             # Primary sort: pinned desc, newest active timestamp desc, active count desc, folder/title asc.
             return (is_pinned, newest_ts, len(active), "", "")
 
@@ -96,32 +102,40 @@ class KeywordBaselineRetriever:
         include_historical: bool = False,
         max_chars: int = WIKI_RETRIEVED_MAX_CHARS,
     ) -> list[dict[str, Any]]:
+        if query.strip().lower() in {REDACTED.lower(), REDACTED.strip("[]").lower()}:
+            return []
         q_tokens = tokenize_recall_text(query)
         candidates: list[tuple[int, str, dict[str, Any]]] = []
 
         for page in pages:
+            header, _ = strip_secret_spans(f"{page.title} {page.folder}")
             for claim in page.claims:
                 if claim.status == "retracted" or claim.claim_id in tombstoned_claim_ids:
                     continue
                 if not include_historical and claim.status != "active":
                     continue
-                haystack = tokenize_recall_text(f"{page.title} {page.folder} {claim.topic_key} {claim.statement}")
-                if claim.structured_value is not None:
-                    haystack.update(tokenize_recall_text(json.dumps(claim.structured_value, ensure_ascii=False)))
+                topic, _ = strip_secret_spans(claim.topic_key)
+                statement, _ = strip_secret_spans(claim.statement)
+                value, _ = sanitize_recalled_value(claim.structured_value)
+                text = f"{header} {topic} {statement}"
+                if value is not None:
+                    text += " " + json.dumps(value, ensure_ascii=False)
+                haystack = tokenize_recall_text(text.replace(REDACTED, " "))
                 overlap = len(q_tokens & haystack) if q_tokens else 1
                 if overlap == 0 and q_tokens:
                     continue
+                sources, _ = sanitize_recalled_value([s.model_dump(mode="json") for s in claim.sources])
                 entry: dict[str, Any] = {
                     "kind": "wiki_claim",
                     "page_id": page.page_id,
                     "compiled_blob_id": page.compiled_blob_id,
                     "claim_id": claim.claim_id,
-                    "topic_key": claim.topic_key,
-                    "statement": claim.statement,
-                    "structured_value": claim.structured_value,
+                    "topic_key": topic,
+                    "statement": statement,
+                    "structured_value": value,
                     "status": claim.status,
                     "superseded_by": claim.superseded_by,
-                    "sources": [s.model_dump(mode="json") for s in claim.sources],
+                    "sources": sources,
                 }
                 candidates.append((overlap, claim.observed_at, entry))
 
@@ -129,11 +143,13 @@ class KeywordBaselineRetriever:
             desc = view.descriptor
             if desc.origin == "wiki" or NON_RECALLABLE_BLOB_TAGS.intersection(desc.tags):
                 continue
-            screened_text, text_hits = strip_secret_spans(view.text)
-            screened_rows_raw, row_hits = sanitize_recalled_value(list(view.structured_rows[:10]))
-            screened_rows = list(screened_rows_raw) if isinstance(screened_rows_raw, list) else []
-            # Tokenize strictly the redacted text so callers cannot oracle secret strings via recall().
-            haystack = tokenize_recall_text(f"{desc.filename} {' '.join(desc.tags)} {screened_text}")
+            rows, row_hits = sanitize_recalled_value(view.structured_rows)
+            assert isinstance(rows, tuple)
+            text = json.dumps(rows, ensure_ascii=False) if row_hits else view.text
+            screened_text, text_hits = strip_secret_spans(text)
+            filename, name_hits = strip_secret_spans(desc.filename)
+            tags, _ = strip_secret_spans(" ".join(desc.tags))
+            haystack = tokenize_recall_text(f"{filename} {tags} {screened_text}".replace(REDACTED, " "))
             overlap = len(q_tokens & haystack) if q_tokens else 1
             if overlap == 0 and q_tokens:
                 continue
@@ -141,10 +157,10 @@ class KeywordBaselineRetriever:
                 "kind": "blob_object",
                 "blob_id": desc.blob_id,
                 "origin": desc.origin,
-                "filename": desc.filename,
+                "filename": filename,
                 "excerpt": screened_text[:600],
-                "structured_rows": screened_rows,
-                "redacted_secret_spans": text_hits + row_hits,
+                "structured_rows": list(rows[:10]),
+                "redacted_secret_spans": text_hits + row_hits + name_hits,
             }
             candidates.append((overlap, desc.observed_at, entry))
 

@@ -140,26 +140,33 @@ class EncryptedWikiLibrary:
         self._tombstones: dict[str, WikiTombstone] = {}
         for path in store.list_keys("wiki/tombstones/"):
             target = path.removeprefix("wiki/tombstones/").removesuffix(".hce")
-            raw, _ = store.get_with_generation(path)
-            if raw is None:
-                continue
-            try:
-                opened = custody.open_durable_record(namespace="wiki_tombstone", object_path=path, blob=raw)
-            except CustodyRefused:
-                # Backwards compatibility for pre-hardening stores that sealed tombstones under per-item DEKs.
-                opened = custody.open(
-                    namespace="wiki_tombstone",
-                    item_id=f"tombstone:{target}",
-                    object_path=path,
-                    blob=raw,
-                )
-            marker = WikiTombstone.model_validate_json(opened)
-            if marker.target_id != target:
-                raise MemoryRefused("WIKI_TOMBSTONE_MISMATCH")
-            self._tombstones[target] = marker
-            if marker.target_kind == "page":
-                custody.block_erased_item(target)
+            self._load_tombstone(target)
         self._on_claim_invalidated: list[Any] = []
+
+    def _load_tombstone(self, target: str) -> WikiTombstone | None:
+        if target in self._tombstones:
+            return self._tombstones[target]
+        path = f"wiki/tombstones/{target}.hce"
+        raw, _ = self.store.get_with_generation(path)
+        if raw is None:
+            return None
+        try:
+            opened = self.custody.open_durable_record(namespace="wiki_tombstone", object_path=path, blob=raw)
+        except CustodyRefused:
+            # Backwards compatibility for pre-hardening stores that sealed tombstones under per-item DEKs.
+            opened = self.custody.open(
+                namespace="wiki_tombstone",
+                item_id=f"tombstone:{target}",
+                object_path=path,
+                blob=raw,
+            )
+        marker = WikiTombstone.model_validate_json(opened)
+        if marker.target_id != target:
+            raise MemoryRefused("WIKI_TOMBSTONE_MISMATCH")
+        self._tombstones[target] = marker
+        if marker.target_kind == "page":
+            self.custody.block_erased_item(target, persist=False)
+        return marker
 
     def _record_tombstone(self, marker: WikiTombstone) -> None:
         target = marker.target_id
@@ -215,10 +222,9 @@ class EncryptedWikiLibrary:
         ts = observed_at or _utc_now_iso()
         slug = re.sub(r"[^a-z0-9_]+", "_", f"{folder}_{title}".lower()).strip("_")
         page_id = mint_prefixed_id("wpg", f"page:{slug}".encode("utf-8"))
+        existing = self.get_page_optional(page_id)
         if page_id in self._tombstones:
             raise MemoryRefused("WIKI_PAGE_TOMBSTONED", page_id)
-
-        existing = self.get_page_optional(page_id)
         next_rev = 1 if existing is None else existing.revision + 1
 
         new_claim_id = mint_prefixed_id(
@@ -370,7 +376,7 @@ class EncryptedWikiLibrary:
 
     def get_page_optional(self, page_id: str) -> WikiPageRevision | None:
         validate_page_id(page_id)
-        if page_id in self._tombstones:
+        if self._load_tombstone(page_id) is not None:
             return None
         path = self._head_path(page_id)
         sealed, ver = self.store.get_with_generation(path)
@@ -405,9 +411,11 @@ class EncryptedWikiLibrary:
     def forget_page(self, page_id: str, *, erased_at: str | None = None) -> WikiTombstone:
         """Cryptographically shred both the Wiki page key and its compiled Wiki blob key."""
         validate_page_id(page_id)
-        if page_id in self._tombstones:
-            return self._tombstones[page_id]
         existing = self.get_page_optional(page_id)
+        if page_id in self._tombstones:
+            self.custody.destroy_item_key(page_id)
+            self.store.delete(self._head_path(page_id))
+            return self._tombstones[page_id]
         ts = erased_at or _utc_now_iso()
         if existing is not None:
             for claim in existing.claims:
@@ -418,25 +426,18 @@ class EncryptedWikiLibrary:
                         page_revision=existing.revision + 1,
                         reason="owner_forget",
                     )
-        shredded = self.custody.destroy_item_key(page_id)
-        self.store.delete(self._head_path(page_id))
-
-        compiled_blob_id = self._compiled_blob_id(page_id)
-        try:
-            blob_tb = self.blob_store.forget_blob(compiled_blob_id, erased_at=ts)
-            shredded += blob_tb.shredded_key_slots
-        except MemoryRefused:
-            pass
-
+        blob_tb = self.blob_store.forget_blob(self._compiled_blob_id(page_id), erased_at=ts)
         tombstone = WikiTombstone(
             tombstone_id=mint_prefixed_id("wtb", f"page:{page_id}:{ts}".encode("utf-8")),
             target_kind="page",
             target_id=page_id,
             reason="owner_forget",
             erased_at=ts,
-            shredded_key_slots=shredded,
+            shredded_key_slots=self.custody.item_key_count(page_id) + blob_tb.shredded_key_slots,
         )
         self._record_tombstone(tombstone)
+        self.custody.destroy_item_key(page_id)
+        self.store.delete(self._head_path(page_id))
 
         return tombstone
 
@@ -539,7 +540,7 @@ class EncryptedWikiLibrary:
             )
             if not active:
                 continue
-            header = f"## {page.title} ({page.folder})"
+            header, _ = strip_secret_spans(f"## {page.title} ({page.folder})")
             sep_len = 2 if chunks else 0
             remaining = WIKI_HOT_MAX_CHARS - total - sep_len
             if remaining <= len(header) + 1:
@@ -547,7 +548,7 @@ class EncryptedWikiLibrary:
             lines = [header]
             block_len = len(header)
             for claim in active:
-                line = f"- {claim.topic_key}: {claim.statement} [{claim.claim_id}]"
+                line, _ = strip_secret_spans(f"- {claim.topic_key}: {claim.statement} [{claim.claim_id}]")
                 if block_len + 1 + len(line) > remaining:
                     continue
                 lines.append(line)

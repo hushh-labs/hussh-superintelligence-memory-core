@@ -53,13 +53,14 @@ class BlobView(BaseModel):
 
 
 def extract_blob_text_and_rows(raw_bytes: bytes, media_type: str, filename: str) -> tuple[str, list[dict[str, Any]]]:
-    """Uniformly parse Markdown, plain text, CSV, JSON, or optional PDF/DOCX bytes into text + rows."""
+    """Uniformly parse Markdown, plain text, CSV, TSV, JSON, or optional PDF/DOCX bytes into text + rows."""
     lower_name = filename.lower()
-    mtype = media_type.lower().strip()
+    mtype = media_type.partition(";")[0].lower().strip()
 
-    if mtype == "text/csv" or lower_name.endswith(".csv"):
+    tsv = mtype == "text/tab-separated-values" or lower_name.endswith(".tsv")
+    if tsv or mtype == "text/csv" or lower_name.endswith(".csv"):
         decoded = raw_bytes.decode("utf-8")
-        reader = csv.DictReader(io.StringIO(decoded))
+        reader = csv.DictReader(io.StringIO(decoded), delimiter="\t" if tsv else ",")
         rows = [{str(k).strip(): (v.strip() if isinstance(v, str) else v) for k, v in r.items() if k} for r in reader]
         lines = [", ".join(f"{k}={v}" for k, v in row.items()) for row in rows]
         return "\n".join(lines) if lines else decoded, rows
@@ -96,37 +97,43 @@ class EncryptedBlobStore:
         self._tombstones: dict[str, WikiTombstone] = {}
         for path in store.list_keys("blob_tombstones/"):
             blob_id = path.removeprefix("blob_tombstones/").removesuffix(".hce")
-            raw, _ = store.get_with_generation(path)
-            if raw is None:
-                continue
-            try:
-                opened = custody.open_durable_record(namespace="blob_tombstone", object_path=path, blob=raw)
-            except CustodyRefused as exc:
-                raise MemoryRefused(exc.code, str(exc)) from exc
-            marker = WikiTombstone.model_validate_json(opened)
-            if marker.target_kind != "blob" or marker.target_id != blob_id:
-                raise MemoryRefused("BLOB_TOMBSTONE_MISMATCH", blob_id)
-            self._tombstones[blob_id] = marker
-            custody.block_erased_item(blob_id)
+            self.is_tombstoned(blob_id)
 
     def _tombstone_path(self, blob_id: str) -> str:
         return f"blob_tombstones/{blob_id}.hce"
 
-    def _record_tombstone(self, marker: WikiTombstone) -> None:
+    def _record_tombstone(self, marker: WikiTombstone) -> WikiTombstone:
         path = self._tombstone_path(marker.target_id)
-        _, ver = self.store.get_with_generation(path)
         sealed = self.custody.seal_durable_record(
             namespace="blob_tombstone",
             object_path=path,
             plaintext=marker.model_dump_json().encode("utf-8"),
         )
-        expected = ABSENT if ver.is_absent else ver
-        if self.store.put_if_generation(path, sealed, expected) is None:
+        if self.store.put_if_generation(path, sealed, ABSENT) is None:
+            if self.is_tombstoned(marker.target_id):
+                return self._tombstones[marker.target_id]
             raise MemoryRefused("BLOB_TOMBSTONE_CONFLICT", marker.target_id)
         self._tombstones[marker.target_id] = marker
+        return marker
 
     def is_tombstoned(self, blob_id: str) -> bool:
-        return blob_id in self._tombstones
+        if blob_id in self._tombstones:
+            return True
+        path = self._tombstone_path(validate_blob_id(blob_id))
+        raw, _ = self.store.get_with_generation(path)
+        if raw is None:
+            return False
+        try:
+            opened = self.custody.open_durable_record(namespace="blob_tombstone", object_path=path, blob=raw)
+        except CustodyRefused as exc:
+            raise MemoryRefused(exc.code, str(exc)) from exc
+        marker = WikiTombstone.model_validate_json(opened)
+        if marker.target_kind != "blob" or marker.target_id != blob_id:
+            raise MemoryRefused("BLOB_TOMBSTONE_MISMATCH", blob_id)
+        self._tombstones[blob_id] = marker
+        # A reader may have an older keyring. Never publish it over the erasing writer.
+        self.custody.block_erased_item(blob_id, persist=False)
+        return True
 
     def _blob_path(self, blob_id: str) -> str:
         return f"blobs/{blob_id}.hce"
@@ -151,7 +158,7 @@ class EncryptedBlobStore:
             if blob_id_override is not None
             else mint_prefixed_id("blb", f"{origin}:{filename}:{digest}".encode("utf-8"))
         )
-        if blob_id in self._tombstones:
+        if self.is_tombstoned(blob_id):
             raise MemoryRefused("BLOB_TOMBSTONED", f"Blob {blob_id} was forgotten and cannot be resurrected")
 
         path = self._blob_path(blob_id)
@@ -193,7 +200,7 @@ class EncryptedBlobStore:
     def get_blob(self, blob_id: str) -> BlobView:
         """Decrypt and parse a blob for authorized owner recall."""
         validate_blob_id(blob_id)
-        if blob_id in self._tombstones:
+        if self.is_tombstoned(blob_id):
             raise MemoryRefused("BLOB_TOMBSTONED", blob_id)
         path = self._blob_path(blob_id)
         sealed, ver = self.store.get_with_generation(path)
@@ -219,8 +226,6 @@ class EncryptedBlobStore:
         descriptors: list[BlobDescriptor] = []
         for key in self.store.list_keys("blobs/"):
             blob_id = key.removeprefix("blobs/").removesuffix(".hce")
-            if blob_id in self._tombstones:
-                continue
             try:
                 view = self.get_blob(blob_id)
             except MemoryRefused:
@@ -232,11 +237,10 @@ class EncryptedBlobStore:
     def forget_blob(self, blob_id: str, *, erased_at: str | None = None) -> WikiTombstone:
         """Cryptographically shred the blob's DEK, persist a durable CAS tombstone, and delete ciphertext."""
         validate_blob_id(blob_id)
-        if blob_id in self._tombstones:
+        if self.is_tombstoned(blob_id):
             self.custody.destroy_item_key(blob_id)
             self.store.delete(self._blob_path(blob_id))
             return self._tombstones[blob_id]
-        shredded = self.custody.destroy_item_key(blob_id)
         ts = erased_at or _utc_now_iso()
         tombstone = WikiTombstone(
             tombstone_id=mint_prefixed_id("wtb", f"blob:{blob_id}:{ts}".encode("utf-8")),
@@ -244,10 +248,11 @@ class EncryptedBlobStore:
             target_id=blob_id,
             reason="owner_forget",
             erased_at=ts,
-            shredded_key_slots=shredded,
+            shredded_key_slots=self.custody.item_key_count(blob_id),
         )
         # Persist the durable tombstone before deleting ciphertext so a crash never loses the erasure fence.
-        self._record_tombstone(tombstone)
+        tombstone = self._record_tombstone(tombstone)
+        self.custody.destroy_item_key(blob_id)
         self.store.delete(self._blob_path(blob_id))
         return tombstone
 

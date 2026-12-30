@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .secret_patterns import REDACTED, find_secret_spans, is_card_number
+from .secret_patterns import REDACTED, _placeholder_token, _valid, find_secret_spans, is_card_number
 
 WIKI_HOT_MAX_CHARS = 8_000
 WIKI_RETRIEVED_MAX_CHARS = 6_000
@@ -55,11 +55,43 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\bauthorization[ \t]*:[ \t]*bearer[ \t]+[a-z0-9._~+/-]+=*"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
-    re.compile(r"\bHFG:[A-Za-z0-9_-]+\.[0-9a-f]{64}\b"),
+    re.compile(r"-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----[\s\S]*?(?:-----END \1-----|\Z)"),
+    re.compile(r"\bHFG:(?:[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}|[A-Za-z0-9_-]+\.[0-9a-fA-F]{32,128})(?![\w-])"),
     # A short-lived handle to a value the host holds. It grants access, so it is never memory.
     re.compile(r"\bone_secret_ref:[A-Za-z0-9_-]{16,}"),
 )
+
+
+_QUOTED_FIELD = re.compile(
+    r"""(?i)["']([a-z][a-z _-]{0,31})["']\s*:\s*(?:(["'])((?:\\.|(?!\2)[^\\\r\n])*)\2|(\d+)\b)"""
+)
+
+
+def _sensitive_field(key: str, value: str) -> bool:
+    if value == REDACTED or _placeholder_token().fullmatch(value):
+        return False
+    field = re.sub(r"[-_ ]", "", key.lower())
+    if field in {"password", "passwd", "pwd", "passphrase", "passcode"}:
+        return _valid("password_value", value)
+    if field in {
+        "apikey",
+        "accesskey",
+        "secretkey",
+        "clientsecret",
+        "privatekey",
+        "secret",
+        "token",
+        "accesstoken",
+        "authtoken",
+        "refreshtoken",
+        "bearertoken",
+        "sessiontoken",
+    }:
+        return _valid("token_value", value)
+    return value.isdigit() and (
+        (field in {"pin", "pincode"} and 4 <= len(value) <= 6)
+        or (field in {"cvv", "cvv2", "cvc"} and len(value) in (3, 4))
+    )
 
 
 class MemoryRefused(Exception):
@@ -87,9 +119,9 @@ def sanitize_recalled_value(value: object) -> tuple[object, int]:
             if isinstance(key, str) and isinstance(clean_child, (str, int)) and not isinstance(clean_child, bool):
                 combined = f"{key.replace('_', ' ')}: {clean_child}"
                 _, pair_hits = strip_secret_spans(combined)
-                if pair_hits > 0:
+                if pair_hits or _sensitive_field(key, str(clean_child)):
                     clean_child = REDACTED
-                    hits += pair_hits
+                    hits += max(1, pair_hits)
             sanitized_dict[clean_key] = clean_child
         return sanitized_dict, hits
     if isinstance(value, list):
@@ -189,6 +221,17 @@ def strip_secret_spans(text: str) -> tuple[str, int]:
     for pattern in _SECRET_PATTERNS:
         redacted, n = pattern.subn(REDACTED, redacted)
         count += n
+
+    def screen_field(match: re.Match[str]) -> str:
+        nonlocal count
+        group = 3 if match[2] else 4
+        if not _sensitive_field(match[1], match[group]):
+            return match[0]
+        count += 1
+        start, end = match.span(group)
+        return redacted[match.start() : start] + REDACTED + redacted[end : match.end()]
+
+    redacted = _QUOTED_FIELD.sub(screen_field, redacted)
     spans = find_secret_spans(redacted)
     for span in reversed(spans):
         redacted = redacted[: span.start] + REDACTED + redacted[span.end :]

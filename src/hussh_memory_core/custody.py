@@ -128,7 +128,7 @@ class OwnerKeyCustody:
         except InvalidTag as exc:
             raise CustodyRefused("CUSTODY_INTEGRITY_FAILED", "AES-GCM authentication failed") from exc
 
-    def block_erased_item(self, item_id: str) -> None:
+    def block_erased_item(self, item_id: str, *, persist: bool = True) -> None:
         """Enforce an external durable tombstone inside custody using erase-wins semantics."""
         removed = False
         for slot in [k for k in self._item_deks if k[0] == item_id]:
@@ -139,8 +139,7 @@ class OwnerKeyCustody:
         if item_id not in self._erased_items:
             self._erased_items.add(item_id)
             removed = True
-        if removed and self._keyring_store is not None:
-            self._keyring_epoch += 1
+        if removed and persist and self._keyring_store is not None:
             self.save_keyring_to_cas()
 
     def bind_cas_keyring(
@@ -193,23 +192,24 @@ class OwnerKeyCustody:
                 self._item_epochs.pop(sid, None)
                 for slot in [k for k in self._item_deks if k[0] == sid]:
                     del self._item_deks[slot]
-            if self._keyring_epoch == existing_epoch:
-                self._keyring_epoch = existing_epoch + 1
-        elif self._keyring_epoch == 0:
-            self._keyring_epoch = 1
+            next_epoch = max(self._keyring_epoch, existing_epoch + 1)
+        else:
+            next_epoch = max(1, self._keyring_epoch)
 
         snapshot = self.export_keyring_snapshot()
+        snapshot["keyring_epoch"] = next_epoch
         payload = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode("utf-8")
         wrap_key = _derive_wrap_key(self.owner_id, self.master_key)
         nonce = os.urandom(12)
-        aad = canonical_aad(self.owner_id, "custody_keyring", target_path, self._keyring_epoch)
+        aad = canonical_aad(self.owner_id, "custody_keyring", target_path, next_epoch)
         ct = AESGCM(wrap_key).encrypt(nonce, payload, aad)
-        sealed = b"HCE1" + self._keyring_epoch.to_bytes(4, "big") + nonce + ct
+        sealed = b"HCE1" + next_epoch.to_bytes(4, "big") + nonce + ct
 
         committed = target_store.put_if_generation(target_path, sealed, existing_ver)
         if committed is None:
             raise CustodyRefused("CUSTODY_KEYRING_CAS_CONFLICT", f"Concurrent keyring update on {target_path}")
-        return self._keyring_epoch
+        self._keyring_epoch = next_epoch
+        return next_epoch
 
     @classmethod
     def open_or_create_in_cas(
@@ -237,7 +237,6 @@ class OwnerKeyCustody:
         custody._keyring_epoch = max(custody._keyring_epoch, epoch)
         custody.bind_cas_keyring(store, path=path, persist_now=False)
         if not extra.issubset(prior_erased):
-            custody._keyring_epoch += 1
             custody.save_keyring_to_cas()
         return custody
 
@@ -261,11 +260,11 @@ class OwnerKeyCustody:
                 info=f"hussh/dek/v1/{self.owner_id}/{item_id}/{epoch}".encode("utf-8"),
             ).derive(self.master_key)
             prev_epoch_val = self._item_epochs.get(item_id)
-            prev_keyring_epoch = self._keyring_epoch
             self._item_deks[slot] = dek
             self._item_epochs[item_id] = max(prev_epoch_val or 0, epoch)
-            self._keyring_epoch += 1
-            if self._keyring_store is not None:
+            if self._keyring_store is None:
+                self._keyring_epoch += 1
+            else:
                 try:
                     # Write-ahead keyring durability: persist DEK before sealing any object.
                     self.save_keyring_to_cas()
@@ -275,7 +274,6 @@ class OwnerKeyCustody:
                         self._item_epochs.pop(item_id, None)
                     else:
                         self._item_epochs[item_id] = prev_epoch_val
-                    self._keyring_epoch = prev_keyring_epoch
                     raise
         return dek
 
@@ -307,6 +305,10 @@ class OwnerKeyCustody:
         except InvalidTag as exc:
             raise CustodyRefused("CUSTODY_INTEGRITY_FAILED", "AES-GCM authentication failed") from exc
 
+    def item_key_count(self, item_id: str) -> int:
+        """Count the slots covered by a write-ahead erasure marker."""
+        return sum(key_id == item_id for key_id, _ in self._item_deks)
+
     def destroy_item_key(self, item_id: str) -> int:
         """Cryptographically shred all DEK epochs for `item_id`. Returns count of shredded key slots."""
         shredded = 0
@@ -317,8 +319,9 @@ class OwnerKeyCustody:
         already_erased = item_id in self._erased_items
         self._erased_items.add(item_id)
         if shredded > 0 or not already_erased:
-            self._keyring_epoch += 1
-            if self._keyring_store is not None:
+            if self._keyring_store is None:
+                self._keyring_epoch += 1
+            else:
                 self.save_keyring_to_cas()
         return shredded
 
