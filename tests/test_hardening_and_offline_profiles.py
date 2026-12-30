@@ -83,9 +83,54 @@ def test_raw_blob_recall_redacts_secrets_rows_and_blocks_oracle_queries() -> Non
     assert wiki.recall("4111") == []
     assert wiki.recall("Handle") == []
 
+    marker = "[REDACTED_SECRET]"
+    hidden = "cobalt" + str(2345)
+    handle = "HFG:" + "a" * 10 + "." + "z" * 24
+    pem = "-----BEGIN " + "PRIVATE KEY-----"
+    for name, payload in (
+        ("ledger.tsv", f"note\taccess_token\nOrchard\t{hidden}"),
+        ("ledger.csv", f"note,password\nOrchard,{hidden} suffix"),
+        ("ledger.json", json.dumps([{"note": "Orchard"}] * 10 + [{"Password": hidden, "pin": 7654}])),
+        (f"{handle}.txt", f'Orchard "password": "{hidden}" {handle} {pem}\n{hidden}'),
+    ):
+        blobs.put_blob(origin="files", filename=name, payload=payload)
+    results = wiki.recall("Orchard")
+    assert len(results) == 4
+    for hit in results:
+        assert marker in hit["excerpt"]
+        assert all(value not in json.dumps(hit) for value in (hidden, "suffix", "7654", handle))
+        assert len(hit["structured_rows"]) <= 10
+    for query in (hidden, "7654", "z" * 24, marker, "REDACTED_SECRET"):
+        assert wiki.recall(query) == []
+    blobs.put_blob(origin="files", filename="sample.json", payload=json.dumps({"password": "changeme"}))
+    assert "changeme" in wiki.recall("changeme")[0]["excerpt"]
+    blobs.put_blob(
+        origin="files",
+        filename="table",
+        media_type="text/tab-separated-values; charset=utf-8",
+        payload=f"note\tpwd\nApricot\t{hidden}",
+    )
+    apricot = wiki.recall("Apricot")[0]
+    assert apricot["redacted_secret_spans"] and hidden not in json.dumps(apricot)
+
+    page, claim, _ = wiki.upsert_claim(
+        folder="notes",
+        title="Archive",
+        topic_key="inventory",
+        statement="Keep receipts.",
+        sources=(_src("old"),),
+    )
+    legacy = claim.model_copy(update={"statement": f"Keep receipts. {handle}", "structured_value": {"pwd": hidden}})
+    wiki._save_head(page.model_copy(update={"title": f"Archive {handle}", "claims": (legacy,)}))
+    assert wiki.recall(hidden) == [] and wiki.recall("z" * 24) == []
+    recalled = wiki.recall("Archive")[0]
+    assert marker in recalled["statement"] and recalled["structured_value"]["pwd"] == marker
+    assert marker in wiki.hot_digest() and handle not in wiki.hot_digest()
+
 
 def test_durable_blob_and_pkm_tombstones_survive_restart_and_block_stale_snapshot_resurrection(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner_id = "owner_durable_erasure"
     master_key = OwnerKeyCustody.deterministic_for_tests(owner_id, passphrase="erasure-seed").master_key
@@ -131,8 +176,27 @@ def test_durable_blob_and_pkm_tombstones_survive_restart_and_block_stale_snapsho
     assert retained_blob_ct is not None and retained_pkm_ct is not None
 
     # Erase both items.
+    other = EncryptedBlobStore(
+        custody=OwnerKeyCustody.open_or_create_in_cas(owner_id=owner_id, master_key=master_key, store=node.store),
+        store=node.store,
+    )
+    with monkeypatch.context() as m:
+        m.setattr(node.store, "put_if_generation", lambda *args: None)
+        with pytest.raises(MemoryRefused, match="BLOB_TOMBSTONE_CONFLICT"):
+            node.blobs.forget_blob(erased_blob.blob_id)
+    assert node.blobs.get_blob(erased_blob.blob_id).descriptor == erased_blob
     blob_tb = node.blobs.forget_blob(erased_blob.blob_id)
     assert blob_tb.target_kind == "blob"
+    _, absent = node.store.get_with_generation(blob_path)
+    assert node.store.put_if_generation(blob_path, retained_blob_ct, absent) is not None
+    with pytest.raises(MemoryRefused, match="BLOB_TOMBSTONED"):
+        other.get_blob(erased_blob.blob_id)
+    assert erased_blob not in other.list_blobs()
+    with pytest.raises(MemoryRefused, match="BLOB_TOMBSTONED"):
+        other.put_blob(
+            origin="files", filename=erased_blob.filename, payload="Temporary scan of passport renewal receipt."
+        )
+    assert other.forget_blob(erased_blob.blob_id) == blob_tb
     assert node.pkm.forget_document("career", "employment.old_offer") == 1
     assert node.blobs.is_tombstoned(erased_blob.blob_id)
     assert node.pkm.is_tombstoned("career", "employment.old_offer")
@@ -182,6 +246,33 @@ def test_durable_blob_and_pkm_tombstones_survive_restart_and_block_stale_snapsho
     assert node_from_stale.blobs.get_blob(live_blob.blob_id).text == "Pack headlamp and water filter."
     assert node_from_stale.pkm.get_document_optional("prefs", "travel.seat").value == "window"  # type: ignore[union-attr]
 
+    page, _, _ = reopened.wiki.upsert_claim(
+        folder="notes",
+        title="Draft",
+        topic_key="draft",
+        statement="Bring a map.",
+        sources=(_src("map"),),
+    )
+    peer = PersonalIntelligenceNode.open_in_cas(owner_id=owner_id, master_key=master_key, store=node.store, model=model)
+    assert peer.wiki.get_page(page.page_id) == page
+    head = f"wiki/heads/{page.page_id}.hce"
+    delete = node.store.delete
+
+    def interrupted(path: str) -> bool:
+        if path == head:
+            raise OSError("interrupted")
+        return delete(path)
+
+    with monkeypatch.context() as m:
+        m.setattr(reopened.store, "delete", interrupted)
+        with pytest.raises(OSError, match="interrupted"):
+            reopened.wiki.forget_page(page.page_id)
+    assert node.store.raw_bytes_for_audit(head) is not None
+    assert peer.wiki.get_page_optional(page.page_id) is None
+    assert peer.blobs.is_tombstoned(page.compiled_blob_id)
+    assert peer.wiki.forget_page(page.page_id).shredded_key_slots == 2
+    assert node.store.raw_bytes_for_audit(head) is None
+
 
 def test_keyring_write_ahead_rollback_and_epoch_downgrade_refusal(tmp_path: Path) -> None:
     owner_id = "owner_keyring_epoch"
@@ -194,14 +285,26 @@ def test_keyring_write_ahead_rollback_and_epoch_downgrade_refusal(tmp_path: Path
     )
     early_epoch = custody.keyring_epoch
     early_snap = custody.export_keyring_snapshot()
+    other = OwnerKeyCustody.open_or_create_in_cas(owner_id=owner_id, master_key=master_key, store=cas)
 
-    custody.seal(
+    saved = custody.seal(
         namespace="blobs",
         item_id="blb_0000000000000002",
         object_path="blobs/blb_0000000000000002.hce",
         plaintext=b"ok2",
     )
     assert custody.keyring_epoch > early_epoch
+    with pytest.raises(CustodyRefused) as stale_write:
+        other.seal(namespace="blobs", item_id="other", object_path="other", plaintext=b"later")
+    assert stale_write.value.code == "CUSTODY_KEYRING_ROLLBACK_REFUSED"
+    assert other.keyring_epoch == early_epoch
+    reopened = OwnerKeyCustody.open_or_create_in_cas(owner_id=owner_id, master_key=master_key, store=cas)
+    assert (
+        reopened.open(
+            namespace="blobs", item_id="blb_0000000000000002", object_path="blobs/blb_0000000000000002.hce", blob=saved
+        )
+        == b"ok2"
+    )
 
     # Attempting to overwrite the newer CAS keyring with an older-epoch snapshot fails closed.
     stale = OwnerKeyCustody.restore_keyring_snapshot(master_key, early_snap)
@@ -228,6 +331,7 @@ def test_keyring_write_ahead_rollback_and_epoch_downgrade_refusal(tmp_path: Path
             object_path="blobs/blb_0000000000000003.hce",
             plaintext=b"nope",
         )
+    assert wa_custody.keyring_epoch == 0
     assert wa_exc.value.code == "CUSTODY_KEYRING_CAS_CONFLICT"
     assert ("blb_0000000000000003", 0) not in wa_custody._item_deks
 
@@ -268,6 +372,8 @@ def test_atomic_reclassify_to_private_preserves_sibling_and_enforces_grant_pin(t
         observed_at="2026-12-20T09:05:00+00:00",
     )
     node.pkm.project_wiki_claim(page_id=rev2.page_id, page_revision=rev2.revision, claim=c2)
+    node.pkm.project_wiki_claim(page_id=rev2.page_id, page_revision=rev2.revision, claim=c2)
+    before = node.pkm.projection_receipts()
 
     # Pin prefs with an active grant -> reclassification must fail closed with zero partial mutation.
     crt, _, _ = node.data_door.approve_grant(
@@ -279,6 +385,7 @@ def test_atomic_reclassify_to_private_preserves_sibling_and_enforces_grant_pin(t
     with pytest.raises(MemoryRefused) as pinned_exc:
         node.reclassify_to_private(domain="prefs", item_path="notes.mri_followup")
     assert pinned_exc.value.code == "PKM_GRANT_PINNED"
+    assert node.pkm.projection_receipts() == before
     assert "oncology" in node.wiki.hot_digest().lower()
 
     node.data_door.revoke_grant(crt.grant_id)
@@ -287,6 +394,14 @@ def test_atomic_reclassify_to_private_preserves_sibling_and_enforces_grant_pin(t
     assert receipt.exposure_eligibility is False
     assert receipt.owner_recallable is True
     assert c2.claim_id in receipt.retracted_claim_ids
+    projections = node.pkm.projection_receipts()
+    assert projections[0] == before[0]
+    assert len(projections) == 3
+    for target in projections[1:]:
+        assert target.state == "private_candidate" and not target.exposure_eligibility
+        assert target.document_revision == receipt.pkm_revision
+        with pytest.raises(MemoryRefused, match="PKM_CANDIDATE_CHANGED_OR_PRIVATE"):
+            node.pkm.confirm_private_candidate(target.receipt_id)
 
     # Reopen from disk and assert isolation + intact ordinary sibling.
     reopened = PersonalIntelligenceNode.open_in_cas(
@@ -310,7 +425,7 @@ def test_hot_digest_recency_and_pinned_ranker_beat_alphabetical_overflow() -> No
     custody = OwnerKeyCustody(owner_id="owner_digest_rank")
     store = InMemoryCasStore()
     blobs = EncryptedBlobStore(custody=custody, store=store)
-    ranker = RecencyPriorityDigestRanker(pinned_folders=frozenset({"critical_medical"}))
+    ranker = RecencyPriorityDigestRanker(pinned_folders=frozenset({" /Critical_Medical/ "}))
     wiki = EncryptedWikiLibrary(custody=custody, store=store, blob_store=blobs, digest_ranker=ranker)
 
     for idx in range(20):
@@ -323,7 +438,7 @@ def test_hot_digest_recency_and_pinned_ranker_beat_alphabetical_overflow() -> No
             observed_at=f"2026-01-{(idx % 28) + 1:02d}T00:00:00+00:00",
         )
     wiki.upsert_claim(
-        folder="critical_medical",
+        folder="critical_medical/records",
         title="Pinned Emergency Info",
         topic_key="blood_type",
         statement="Blood type is O-negative.",
@@ -331,7 +446,7 @@ def test_hot_digest_recency_and_pinned_ranker_beat_alphabetical_overflow() -> No
         observed_at="2026-02-01T00:00:00+00:00",
     )
     wiki.upsert_claim(
-        folder="zeta_recent",
+        folder="critical_medical_archive",
         title="Latest Travel Plan",
         topic_key="upcoming_flight",
         statement="Flying to Tokyo on 2027-01-15.",
@@ -339,6 +454,10 @@ def test_hot_digest_recency_and_pinned_ranker_beat_alphabetical_overflow() -> No
         observed_at="2026-12-28T20:00:00+00:00",
     )
 
+    pages = wiki.list_pages()
+    oldest = min(pages, key=lambda page: page.updated_at)
+    by_id = RecencyPriorityDigestRanker(pinned_page_ids=frozenset({f" {oldest.page_id} "}))
+    assert by_id.rank_pages(pages)[0] == oldest
     hot = wiki.hot_digest()
     assert len(hot) <= 8_000
     assert "O-negative" in hot

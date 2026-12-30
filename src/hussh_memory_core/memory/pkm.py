@@ -381,6 +381,16 @@ class EncryptedPkmStore:
         )
         self._save_raw_doc(updated, expected=generation, writer=writer)
         self._superseded.pop((domain, item_path), None)
+        for receipt_id, receipt in self._projection_receipts.items():
+            if receipt.domain == domain and receipt.item_path == item_path:
+                self._projection_receipts[receipt_id] = receipt.model_copy(
+                    update={
+                        "state": "private_candidate",
+                        "document_revision": updated.revision,
+                        "exposure_eligibility": False,
+                        "conflict_reason": reason,
+                    }
+                )
         return updated
 
     def attach_wiki_invalidation(self, wiki: EncryptedWikiLibrary) -> None:
