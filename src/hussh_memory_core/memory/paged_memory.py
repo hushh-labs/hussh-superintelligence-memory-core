@@ -238,11 +238,7 @@ def _stem_word(tok: str) -> str:
 
 
 def _meaningful_words(text: str) -> set[str]:
-    return {
-        _stem_word(tok)
-        for tok in re.findall(r"[a-z0-9]{3,}", text.lower())
-        if tok not in _QUOTE_STOPWORDS
-    }
+    return {_stem_word(tok) for tok in re.findall(r"[a-z0-9]{3,}", text.lower()) if tok not in _QUOTE_STOPWORDS}
 
 
 def _is_word_ch(ch: str) -> bool:
@@ -276,8 +272,7 @@ def fact_key_of(statement: str, *, signs: bool = True) -> str:
     only_star = folded.count("*") == 1
     around = f" {folded} "
     signed = [
-        ch if _is_word_ch(ch) else _sign_ch(ch, around[at], around[at + 2], only_star)
-        for at, ch in enumerate(folded)
+        ch if _is_word_ch(ch) else _sign_ch(ch, around[at], around[at + 2], only_star) for at, ch in enumerate(folded)
     ]
     kept = (ch if _is_word_ch(ch) or ch in ".,:/'" else f" {ch} " for ch in signed)
     return " ".join("".join(kept).split())
@@ -599,9 +594,7 @@ def _word_set_protected_by_keep_clause(messages: list[str], target_words: set[st
     return protected and not affirmed
 
 
-def _target_protected_by_keep_clause(
-    messages: list[str] | None, slug: str, page_body: str = ""
-) -> bool:
+def _target_protected_by_keep_clause(messages: list[str] | None, slug: str, page_body: str = "") -> bool:
     if not messages:
         return False
     for line in page_body.splitlines():
@@ -617,9 +610,7 @@ def _target_protected_by_keep_clause(
 
 def _page_scoped_as_locator(messages: list[str], slug: str) -> bool:
     raw_words = {
-        tok
-        for tok in re.findall(r"[a-z0-9]{3,}", slug.replace("-", " ").lower())
-        if tok not in _QUOTE_STOPWORDS
+        tok for tok in re.findall(r"[a-z0-9]{3,}", slug.replace("-", " ").lower()) if tok not in _QUOTE_STOPWORDS
     }
     raw_words |= _meaningful_words(slug.replace("-", " "))
     if not raw_words:
@@ -666,17 +657,21 @@ def _verified_owner_requests(
     if mode == "import" or not owner_requests:
         return _VerifiedOwnerRequests(actions, targets, has_explicit_targets, quotes)
     normalized_msgs = [
-        " ".join(_norm_apostrophes(msg).lower().split())
-        for msg in (owner_messages or [])
-        if msg.strip()
+        " ".join(_norm_apostrophes(msg).lower().split()) for msg in (owner_messages or []) if msg.strip()
     ]
     for req in owner_requests:
         quote_norm = " ".join(_norm_apostrophes(req.quote).lower().split())
         has_non_latin = _has_non_latin_letters(quote_norm)
-        explicit = [fact_key_of(_norm_apostrophes(t)) for t in (req.targets or []) if t.strip() and fact_key_of(_norm_apostrophes(t))]
+        explicit = [
+            fact_key_of(_norm_apostrophes(t))
+            for t in (req.targets or [])
+            if t.strip() and fact_key_of(_norm_apostrophes(t))
+        ]
         exact_full_msg = bool(owner_messages) and any(msg == quote_norm for msg in normalized_msgs)
         short_exact_correct = req.action == "correct" and bool(explicit) and exact_full_msg and len(quote_norm) >= 2
-        if not short_exact_correct and (len(quote_norm) < 4 or (not _meaningful_words(quote_norm) and not has_non_latin)):
+        if not short_exact_correct and (
+            len(quote_norm) < 4 or (not _meaningful_words(quote_norm) and not has_non_latin)
+        ):
             continue
         if _KEEP_ONLY_RE.match(quote_norm) and not _has_affirmative_delete_intent(quote_norm):
             continue
@@ -697,7 +692,9 @@ def _verified_owner_requests(
                 continue
             if all(_is_pure_addition_request(msg) for msg in matching_msgs):
                 continue
-            if not explicit and _word_set_protected_by_keep_clause(owner_messages, _meaningful_words(slug.replace("-", " "))):
+            if not explicit and _word_set_protected_by_keep_clause(
+                owner_messages, _meaningful_words(slug.replace("-", " "))
+            ):
                 continue
             if req.action == "correct" and all(
                 (_KEEP_ONLY_RE.match(msg) or _NEGATED_DELETE_RE.search(msg) or _is_pure_addition_request(msg))
@@ -731,7 +728,9 @@ def _verified_owner_requests(
             has_explicit_targets.add(slug)
             tset = targets.setdefault(slug, set())
             for item in explicit:
-                if owner_messages is None or not _word_set_protected_by_keep_clause(owner_messages, _meaningful_words(item)):
+                if owner_messages is None or not _word_set_protected_by_keep_clause(
+                    owner_messages, _meaningful_words(item)
+                ):
                     tset.add(item)
     return _VerifiedOwnerRequests(actions, targets, has_explicit_targets, quotes)
 
@@ -769,7 +768,7 @@ def _owner_mentions_target(
         return False
     if not removed_lines:
         added_words: set[str] = set()
-        for line in (added_lines or []):
+        for line in added_lines or []:
             added_words |= _meaningful_words(line)
         return bool(owner_words & added_words)
     clauses = _destructive_clauses_of(owner_messages)
@@ -779,8 +778,7 @@ def _owner_mentions_target(
     scoped_words = _meaningful_words(active_text) - (slug_words if locator_scoped else set())
     non_empty_removed = [line for line in removed_lines if line.strip() and not line.lstrip().startswith("#")]
     if non_empty_removed and all(
-        (not _meaningful_words(line)) or bool(_meaningful_words(line) & scoped_words)
-        for line in non_empty_removed
+        (not _meaningful_words(line)) or bool(_meaningful_words(line) & scoped_words) for line in non_empty_removed
     ):
         return True
     return _is_whole_page_removal_authorized(owner_messages, slug)
@@ -788,21 +786,78 @@ def _owner_mentions_target(
 
 _HYPERNYM_ALLOWLIST = frozenset(
     {
-        "job", "work", "employer", "career", "role", "flower", "address", "city", "home",
-        "location", "game", "hobby", "sport", "food", "meat", "diet", "gym", "pet", "car", "age", "birthday", "name",
+        "job",
+        "work",
+        "employer",
+        "career",
+        "role",
+        "flower",
+        "address",
+        "city",
+        "home",
+        "location",
+        "game",
+        "hobby",
+        "sport",
+        "food",
+        "meat",
+        "diet",
+        "gym",
+        "pet",
+        "car",
+        "age",
+        "birthday",
+        "name",
     }
 )
 _DISJOINT_TOPIC_WORDS = frozenset(
     {
-        "trip", "travel", "flight", "vacation", "recipe", "cooking", "gardening", "podcast",
-        "book", "movie", "music", "finance", "health", "medical", "project", "shopping",
+        "trip",
+        "travel",
+        "flight",
+        "vacation",
+        "recipe",
+        "cooking",
+        "gardening",
+        "podcast",
+        "book",
+        "movie",
+        "music",
+        "finance",
+        "health",
+        "medical",
+        "project",
+        "shopping",
     }
 )
 _GENERIC_PAIR_VERBS = frozenset(
     {
-        "speak", "play", "like", "love", "enjoy", "use", "own", "has", "have", "make", "take",
-        "see", "go", "read", "watch", "buy", "sell", "want", "need", "know", "think", "feel",
-        "keep", "hold", "drive", "train",
+        "speak",
+        "play",
+        "like",
+        "love",
+        "enjoy",
+        "use",
+        "own",
+        "has",
+        "have",
+        "make",
+        "take",
+        "see",
+        "go",
+        "read",
+        "watch",
+        "buy",
+        "sell",
+        "want",
+        "need",
+        "know",
+        "think",
+        "feel",
+        "keep",
+        "hold",
+        "drive",
+        "train",
     }
 )
 _STATE_TRANSITION_PAIRS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = (
@@ -813,7 +868,23 @@ _STATE_TRANSITION_PAIRS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = (
 )
 # Strictly single-valued direct slots ONLY (no birthplace/born, no speculative car-sale/diet/relationship).
 _UPDATE_FACET_GROUPS: tuple[frozenset[str], ...] = (
-    frozenset({"live", "living", "moved", "moving", "resident", "residence", "city", "town", "apartment", "home", "address", "relocation", "relocated"}),
+    frozenset(
+        {
+            "live",
+            "living",
+            "moved",
+            "moving",
+            "resident",
+            "residence",
+            "city",
+            "town",
+            "apartment",
+            "home",
+            "address",
+            "relocation",
+            "relocated",
+        }
+    ),
     frozenset({"work", "working", "job", "employer", "company", "role", "title", "employed", "career"}),
     frozenset({"age", "aged", "year", "turned"}),
 )
@@ -857,7 +928,8 @@ def _fnv1a64_hex(text: str) -> str:
 
 def _statement_revision_hash(slug: str, statement: str) -> str:
     """Canonical statement revision hash bound to (page slug, exact trimmed statement line)."""
-    return f"s1:{_fnv1a64_hex(f'{slug.strip().lower()}\n{statement.strip()}')}"
+    payload = slug.strip().lower() + "\n" + statement.strip()
+    return f"s1:{_fnv1a64_hex(payload)}"
 
 
 def _page_content_hash(body: str) -> str:
@@ -906,54 +978,207 @@ def _body_canonical_keys(body: str) -> set[str]:
 
 _NUMBER_WORD_VALUES: dict[str, str] = {
     # English cardinals & ordinals
-    "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
-    "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10",
-    "eleven": "11", "twelve": "12", "thirteen": "13", "fourteen": "14", "fifteen": "15",
-    "sixteen": "16", "seventeen": "17", "eighteen": "18", "nineteen": "19", "twenty": "20",
-    "thirty": "30", "forty": "40", "fifty": "50", "sixty": "60", "seventy": "70",
-    "eighty": "80", "ninety": "90", "hundred": "100",
-    "first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "5",
-    "sixth": "6", "seventh": "7", "eighth": "8", "ninth": "9", "tenth": "10",
+    "zero": "0",
+    "one": "1",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+    "eleven": "11",
+    "twelve": "12",
+    "thirteen": "13",
+    "fourteen": "14",
+    "fifteen": "15",
+    "sixteen": "16",
+    "seventeen": "17",
+    "eighteen": "18",
+    "nineteen": "19",
+    "twenty": "20",
+    "thirty": "30",
+    "forty": "40",
+    "fifty": "50",
+    "sixty": "60",
+    "seventy": "70",
+    "eighty": "80",
+    "ninety": "90",
+    "hundred": "100",
+    "first": "1",
+    "second": "2",
+    "third": "3",
+    "fourth": "4",
+    "fifth": "5",
+    "sixth": "6",
+    "seventh": "7",
+    "eighth": "8",
+    "ninth": "9",
+    "tenth": "10",
     # Spanish (exclude indefinite articles un/una and English collision "once")
-    "cero": "0", "uno": "1", "dos": "2", "tres": "3", "cuatro": "4", "cinco": "5",
-    "seis": "6", "siete": "7", "ocho": "8", "nueve": "9", "diez": "10",
-    "doce": "12", "trece": "13", "catorce": "14", "quince": "15",
-    "veinte": "20", "veintiuno": "21", "veintidós": "22", "veintidos": "22",
-    "veintitrés": "23", "veintitres": "23", "veinticuatro": "24", "veinticinco": "25",
-    "veintiséis": "26", "veintiseis": "26", "veintisiete": "27", "veintiocho": "28", "veintinueve": "29",
-    "treinta": "30", "cuarenta": "40", "cincuenta": "50",
-    "primero": "1", "primera": "1", "segundo": "2", "segunda": "2", "tercero": "3", "tercera": "3",
+    "cero": "0",
+    "uno": "1",
+    "dos": "2",
+    "tres": "3",
+    "cuatro": "4",
+    "cinco": "5",
+    "seis": "6",
+    "siete": "7",
+    "ocho": "8",
+    "nueve": "9",
+    "diez": "10",
+    "doce": "12",
+    "trece": "13",
+    "catorce": "14",
+    "quince": "15",
+    "veinte": "20",
+    "veintiuno": "21",
+    "veintidós": "22",
+    "veintidos": "22",
+    "veintitrés": "23",
+    "veintitres": "23",
+    "veinticuatro": "24",
+    "veinticinco": "25",
+    "veintiséis": "26",
+    "veintiseis": "26",
+    "veintisiete": "27",
+    "veintiocho": "28",
+    "veintinueve": "29",
+    "treinta": "30",
+    "cuarenta": "40",
+    "cincuenta": "50",
+    "primero": "1",
+    "primera": "1",
+    "segundo": "2",
+    "segunda": "2",
+    "tercero": "3",
+    "tercera": "3",
     # French (exclude un/une)
-    "zéro": "0", "deux": "2", "trois": "3", "quatre": "4", "cinq": "5",
-    "sept": "7", "huit": "8", "neuf": "9", "dix": "10",
-    "onze": "11", "douze": "12", "treize": "13", "quatorze": "14", "quinze": "15",
-    "vingt": "20", "trente": "30", "quarante": "40", "cinquante": "50",
-    "premier": "1", "première": "1", "premiere": "1", "deuxième": "2", "deuxieme": "2",
-    "troisième": "3", "troisieme": "3",
+    "zéro": "0",
+    "deux": "2",
+    "trois": "3",
+    "quatre": "4",
+    "cinq": "5",
+    "sept": "7",
+    "huit": "8",
+    "neuf": "9",
+    "dix": "10",
+    "onze": "11",
+    "douze": "12",
+    "treize": "13",
+    "quatorze": "14",
+    "quinze": "15",
+    "vingt": "20",
+    "trente": "30",
+    "quarante": "40",
+    "cinquante": "50",
+    "premier": "1",
+    "première": "1",
+    "premiere": "1",
+    "deuxième": "2",
+    "deuxieme": "2",
+    "troisième": "3",
+    "troisieme": "3",
     # German (exclude ein/eine/einen and English collision "elf")
-    "null": "0", "eins": "1", "zwei": "2", "drei": "3", "vier": "4", "fünf": "5", "funf": "5",
-    "sechs": "6", "sieben": "7", "acht": "8", "neun": "9", "zehn": "10",
-    "zwölf": "12", "zwolf": "12", "zwanzig": "20", "dreißig": "30", "dreissig": "30",
-    "erste": "1", "zweite": "2", "dritte": "3",
+    "null": "0",
+    "eins": "1",
+    "zwei": "2",
+    "drei": "3",
+    "vier": "4",
+    "fünf": "5",
+    "funf": "5",
+    "sechs": "6",
+    "sieben": "7",
+    "acht": "8",
+    "neun": "9",
+    "zehn": "10",
+    "zwölf": "12",
+    "zwolf": "12",
+    "zwanzig": "20",
+    "dreißig": "30",
+    "dreissig": "30",
+    "erste": "1",
+    "zweite": "2",
+    "dritte": "3",
     # Hindi (Devanagari)
-    "शून्य": "0", "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पांच": "5", "पाँच": "5",
-    "छह": "6", "सात": "7", "आठ": "8", "नौ": "9", "दस": "10",
-    "ग्यारह": "11", "बारह": "12", "बीस": "20", "इक्कीस": "21", "पच्चीस": "25",
-    "तीस": "30", "इकतीस": "31", "चालीस": "40", "पचास": "50",
-    "पहला": "1", "पहली": "1", "दूसरा": "2", "दूसरी": "2", "तीसरा": "3", "तीसरी": "3",
+    "शून्य": "0",
+    "एक": "1",
+    "दो": "2",
+    "तीन": "3",
+    "चार": "4",
+    "पांच": "5",
+    "पाँच": "5",
+    "छह": "6",
+    "सात": "7",
+    "आठ": "8",
+    "नौ": "9",
+    "दस": "10",
+    "ग्यारह": "11",
+    "बारह": "12",
+    "बीस": "20",
+    "इक्कीस": "21",
+    "पच्चीस": "25",
+    "तीस": "30",
+    "इकतीस": "31",
+    "चालीस": "40",
+    "पचास": "50",
+    "पहला": "1",
+    "पहली": "1",
+    "दूसरा": "2",
+    "दूसरी": "2",
+    "तीसरा": "3",
+    "तीसरी": "3",
     # Arabic
-    "صفر": "0", "واحد": "1", "واحدة": "1", "اثنان": "2", "اثنين": "2",
-    "ثلاثة": "3", "ثلاث": "3", "أربعة": "4", "اربعة": "4", "أربع": "4", "اربع": "4",
-    "خمسة": "5", "خمس": "5", "ستة": "6", "ست": "6", "سبعة": "7", "سبع": "7",
-    "ثمانية": "8", "ثمان": "8", "تسعة": "9", "تسع": "9", "عشرة": "10", "عشر": "10",
-    "عشرون": "20", "عشرين": "20", "ثلاثون": "30", "ثلاثين": "30",
-    "أول": "1", "اول": "1", "ثاني": "2", "ثالث": "3",
+    "صفر": "0",
+    "واحد": "1",
+    "واحدة": "1",
+    "اثنان": "2",
+    "اثنين": "2",
+    "ثلاثة": "3",
+    "ثلاث": "3",
+    "أربعة": "4",
+    "اربعة": "4",
+    "أربع": "4",
+    "اربع": "4",
+    "خمسة": "5",
+    "خمس": "5",
+    "ستة": "6",
+    "ست": "6",
+    "سبعة": "7",
+    "سبع": "7",
+    "ثمانية": "8",
+    "ثمان": "8",
+    "تسعة": "9",
+    "تسع": "9",
+    "عشرة": "10",
+    "عشر": "10",
+    "عشرون": "20",
+    "عشرين": "20",
+    "ثلاثون": "30",
+    "ثلاثين": "30",
+    "أول": "1",
+    "اول": "1",
+    "ثاني": "2",
+    "ثالث": "3",
 }
 _TENS_VALUES: frozenset[str] = frozenset({"20", "30", "40", "50", "60", "70", "80", "90"})
 _ONES_VALUES: frozenset[str] = frozenset({"1", "2", "3", "4", "5", "6", "7", "8", "9"})
 _CJK_DIGIT_VALUES: dict[str, int] = {
-    "零": 0, "〇": 0, "一": 1, "二": 2, "両": 2, "两": 2,
-    "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+    "零": 0,
+    "〇": 0,
+    "一": 1,
+    "二": 2,
+    "両": 2,
+    "两": 2,
+    "三": 3,
+    "四": 4,
+    "五": 5,
+    "六": 6,
+    "七": 7,
+    "八": 8,
+    "九": 9,
 }
 _CJK_NUM_RE = re.compile(r"[一二三四五六七八九]?十[一二三四五六七八九]?|[零〇一二両两三四五六七八九]")
 _NUM_TOKEN_RE = re.compile(
@@ -999,8 +1224,7 @@ def _extract_declarative_messages(scope_msgs: list[str]) -> list[str]:
         kept = [
             p
             for p in parts
-            if not _is_question_sentence(p)
-            and any(unicodedata.category(ch)[0] in ("L", "N") for ch in p)
+            if not _is_question_sentence(p) and any(unicodedata.category(ch)[0] in ("L", "N") for ch in p)
         ]
         if kept:
             out.append(" ".join(kept))
@@ -1040,11 +1264,7 @@ def _extract_number_items(text: str) -> list[frozenset[str]]:
         items.append(frozenset(equiv))
 
     # Whitespace/punctuation split preserves Devanagari/Arabic combining marks while splitting hyphens.
-    words = [
-        w.lower()
-        for w in re.findall(r"[^\s.,!?;:\-()\"'«»“”‘’؟？।。、]+", norm)
-        if w
-    ]
+    words = [w.lower() for w in re.findall(r"[^\s.,!?;:\-()\"'«»“”‘’؟？।。、]+", norm) if w]
     idx = 0
     while idx < len(words):
         w = words[idx]
@@ -1179,9 +1399,7 @@ def _caseless_new_spans_grounded(
             continue
         if any(_is_cjk_or_hangul(ch) for ch in word):
             matched_spans = False
-            for tag, _i1, _i2, j1, j2 in difflib.SequenceMatcher(
-                None, old_body, word, autojunk=False
-            ).get_opcodes():
+            for tag, _i1, _i2, j1, j2 in difflib.SequenceMatcher(None, old_body, word, autojunk=False).get_opcodes():
                 if tag not in ("replace", "insert"):
                     continue
                 span = word[j1:j2].strip(" \t\r\n.,!?;:-()\"'«»“”‘’؟？।。、")
@@ -1268,9 +1486,8 @@ def _grounded_distinct_additions(scope_msgs: list[str], added_lines: list[str]) 
         if not key or key in seen:
             continue
         seen.add(key)
-        is_grounded = (
-            bool(_grounding_tokens(_norm_apostrophes(added)) & owner_toks)
-            or any(o_re.search(combined_owner) and a_re.search(added) for o_re, a_re in _STATE_TRANSITION_PAIRS)
+        is_grounded = bool(_grounding_tokens(_norm_apostrophes(added)) & owner_toks) or any(
+            o_re.search(combined_owner) and a_re.search(added) for o_re, a_re in _STATE_TRANSITION_PAIRS
         )
         if is_grounded:
             out.append(added)
@@ -1312,18 +1529,15 @@ def _match_grounded_replacements_with_pairs(
         rem_key = _canonical_statement_key(rem)
         rem_raw = before_raw_map.get(rem_key, rem) if before_raw_map is not None else rem
         if (
-            (explicit_canon is not None and rem_key not in explicit_canon and fact_key_of(rem) not in explicit_targets)
-            or _word_set_protected_by_keep_clause(scope_msgs, _meaningful_words(rem))
-        ):
+            explicit_canon is not None and rem_key not in explicit_canon and fact_key_of(rem) not in explicit_targets
+        ) or _word_set_protected_by_keep_clause(scope_msgs, _meaningful_words(rem)):
             unpaired.append(rem)
             continue
         matched_idx = -1
         for idx, cand in enumerate(grounded_added):
             if idx in used_added:
                 continue
-            if _is_compatible_replacement(rem_raw, cand) and _replacement_values_grounded(
-                rem_raw, cand, decl_msgs
-            ):
+            if _is_compatible_replacement(rem_raw, cand) and _replacement_values_grounded(rem_raw, cand, decl_msgs):
                 matched_idx = idx
                 break
         if matched_idx >= 0:
@@ -1398,9 +1612,11 @@ def _is_whole_page_removal_authorized(owner_messages: list[str], slug: str) -> b
     if slug == "memory":
         return False
     slug_words = _meaningful_words(slug.replace("-", " "))
-    raw_slug_words = {
-        tok for tok in re.findall(r"[a-z0-9]{3,}", slug.replace("-", " ").lower()) if tok not in _QUOTE_STOPWORDS
-    } | slug_words | {slug.lower(), slug.replace("-", " ").lower()}
+    raw_slug_words = (
+        {tok for tok in re.findall(r"[a-z0-9]{3,}", slug.replace("-", " ").lower()) if tok not in _QUOTE_STOPWORDS}
+        | slug_words
+        | {slug.lower(), slug.replace("-", " ").lower()}
+    )
     if not raw_slug_words:
         return False
     if _word_set_protected_by_keep_clause(owner_messages, slug_words):
@@ -1418,7 +1634,9 @@ def _is_whole_page_removal_authorized(owner_messages: list[str], slug: str) -> b
     )
     return any(
         whole_re.search(
-            _KEEP_CLAUSE_RE.sub(" ", _NEGATED_KEEP_RE.sub(" forget ", _NEGATED_DELETE_RE.sub(" ", _norm_apostrophes(m))))
+            _KEEP_CLAUSE_RE.sub(
+                " ", _NEGATED_KEEP_RE.sub(" forget ", _NEGATED_DELETE_RE.sub(" ", _norm_apostrophes(m)))
+            )
         )
         for m in owner_messages
     )
@@ -1448,12 +1666,8 @@ def _unverified_removed_statements(
         for m in scope_msgs
     )
     before_raw_map = _body_canonical_map(existing.body)
-    if (
-        (is_correct_only and not is_pure_remove and bool(added_lines or []))
-        or (
-            (is_correct_only or not has_delete_or_stop)
-            and not any(_has_affirmative_delete_intent(m) for m in scope_msgs)
-        )
+    if (is_correct_only and not is_pure_remove and bool(added_lines or [])) or (
+        (is_correct_only or not has_delete_or_stop) and not any(_has_affirmative_delete_intent(m) for m in scope_msgs)
     ):
         explicit_set = verified.targets.get(slug, set()) if slug in verified.has_explicit_targets else None
         if not is_pure_remove and (added_lines or []):
@@ -1479,9 +1693,7 @@ def _unverified_removed_statements(
             rem
             for rem in removed_list
             if not any(
-                _replacement_values_grounded(
-                    before_raw_map.get(_canonical_statement_key(rem), rem), cand, decl_msgs
-                )
+                _replacement_values_grounded(before_raw_map.get(_canonical_statement_key(rem), rem), cand, decl_msgs)
                 for cand in (added_lines or [])
             )
         ]
@@ -1516,9 +1728,7 @@ def _unverified_removed_statements(
     owner_words = _meaningful_words(active_text) - (slug_words if locator_scoped else set())
 
     existing_lines = [
-        line.strip()
-        for line in existing.body.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
+        line.strip() for line in existing.body.splitlines() if line.strip() and not line.lstrip().startswith("#")
     ]
     match_owner_words = owner_words if has_delete_or_stop else (owner_words - _GENERIC_PAIR_VERBS)
     direct_matches = {
@@ -1533,19 +1743,20 @@ def _unverified_removed_statements(
 
     if whole_page and not has_explicit:
         return [
-            line for line in removed_list
-            if _word_set_protected_by_keep_clause(scope_msgs, _meaningful_words(line))
+            line for line in removed_list if _word_set_protected_by_keep_clause(scope_msgs, _meaningful_words(line))
         ]
     if whole_page and has_explicit:
         return [
-            line for line in removed_list
+            line
+            for line in removed_list
             if fact_key_of(line) not in explicit_allowed
             or _word_set_protected_by_keep_clause(scope_msgs, _meaningful_words(line))
         ]
     if direct_matches:
         allowed = (explicit_allowed & direct_matches) if has_explicit else direct_matches
         return [
-            line for line in removed_list
+            line
+            for line in removed_list
             if fact_key_of(line) not in allowed
             or _word_set_protected_by_keep_clause(scope_msgs, _meaningful_words(line))
         ]
@@ -1572,7 +1783,8 @@ def _unverified_removed_statements(
         if not has_delete_or_stop and not (added_lines or []):
             return list(removed_list)
         return [
-            line for line in removed_list
+            line
+            for line in removed_list
             if fact_key_of(_norm_apostrophes(line)) not in explicit_allowed
             or _word_set_protected_by_keep_clause(scope_msgs, _meaningful_words(line))
         ]
@@ -1591,8 +1803,7 @@ def _rebuild_body_from_original(
 ) -> str:
     """Build output body strictly from ORIGINAL `original_body` applying ONLY approved edits."""
     grounded_add_keys = {
-        _canonical_statement_key(line)
-        for line in _grounded_distinct_additions(owner_messages, added_lines_raw)
+        _canonical_statement_key(line) for line in _grounded_distinct_additions(owner_messages, added_lines_raw)
     }
     matched_add_keys = {_canonical_statement_key(v) for v in matched_pairs.values()}
     handled_removed: set[str] = set()
@@ -1671,11 +1882,11 @@ def _check_op_authority(
             except DeltaReconstructionError:
                 sim_map = dict(before_map)
                 sim_counts = dict(before_counts)
-                for line in (op.remove_lines or []):
+                for line in op.remove_lines or []:
                     rk = _canonical_statement_key(line)
                     sim_map.pop(rk, None)
                     sim_counts.pop(rk, None)
-                for rep in (op.replace_lines or []):
+                for rep in op.replace_lines or []:
                     old_k = _canonical_statement_key(rep.old)
                     if old_k in sim_map:
                         sim_map.pop(old_k, None)
@@ -1686,7 +1897,7 @@ def _check_op_authority(
                             if new_k:
                                 sim_map[new_k] = new_s
                                 sim_counts[new_k] = sim_counts.get(new_k, 0) + 1
-                for a in (op.add_lines or []):
+                for a in op.add_lines or []:
                     a_s = a.strip()
                     if a_s and not a_s.startswith(("#", "<!--", "```", "~~~")):
                         ak = _canonical_statement_key(a_s)
@@ -1757,17 +1968,16 @@ def _check_op_authority(
                 return
             if op.op == "patch":
                 kept_replaces = [
-                    repl for repl in (op.replace_lines or [])
+                    repl
+                    for repl in (op.replace_lines or [])
                     if _canonical_statement_key(repl.old) not in staged_old_keys
                     and _canonical_statement_key(repl.new) not in staged_new_keys
                 ]
                 kept_adds = [
-                    line for line in (op.add_lines or [])
-                    if _canonical_statement_key(line) not in staged_new_keys
+                    line for line in (op.add_lines or []) if _canonical_statement_key(line) not in staged_new_keys
                 ]
                 kept_removes = [
-                    line for line in (op.remove_lines or [])
-                    if _canonical_statement_key(line) not in staged_old_keys
+                    line for line in (op.remove_lines or []) if _canonical_statement_key(line) not in staged_old_keys
                 ]
                 if kept_replaces or kept_adds or kept_removes:
                     partial_op_out.append(
@@ -1852,11 +2062,7 @@ def _check_op_authority(
                 page_actions = verified.get(slug, set())
                 is_correct_only = "correct" in page_actions and "remove" not in page_actions
                 all_pure_add = bool(owner_messages) and all(_is_pure_addition_request(m) for m in owner_messages)
-                if (
-                    is_correct_only
-                    and not is_pure_remove
-                    and not all_pure_add
-                ):
+                if is_correct_only and not is_pure_remove and not all_pure_add:
                     explicit_set = verified.targets.get(slug, set()) if slug in verified.has_explicit_targets else None
                     _, _, matched_added_keys, matched_pairs = _match_grounded_replacements_with_pairs(
                         owner_messages,
@@ -1869,15 +2075,19 @@ def _check_op_authority(
                     for kk in kept_keys:
                         kept_facet_union |= _facets_of(before_map[kk])
                     eligible_grounded = [
-                        after_map[k] for k in added_list
+                        after_map[k]
+                        for k in added_list
                         if k not in matched_added_keys
                         and k not in append_staged_new_keys
                         and k not in before_map
                         and not (_facets_of(after_map[k]) & kept_facet_union)
                     ]
-                    explicit_canon = {_canonical_statement_key(t) for t in explicit_set} if explicit_set is not None else None
+                    explicit_canon = (
+                        {_canonical_statement_key(t) for t in explicit_set} if explicit_set is not None else None
+                    )
                     pairable = [
-                        r for r in unverified
+                        r
+                        for r in unverified
                         if (explicit_canon is None or _canonical_statement_key(r) in explicit_canon)
                         and not _word_set_protected_by_keep_clause(owner_messages, _meaningful_words(r))
                     ]
@@ -1885,7 +2095,9 @@ def _check_op_authority(
                         used_elig: set[int] = set()
                         staged_old_keys: set[str] = set()
                         staged_new_keys: set[str] = set(append_staged_new_keys)
-                        seen_pending_targets: set[str] = {_canonical_statement_key(c.existing) for c in append_conflicts}
+                        seen_pending_targets: set[str] = {
+                            _canonical_statement_key(c.existing) for c in append_conflicts
+                        }
                         paired_conflicts: list[MemoryPendingConflict] = list(append_conflicts)
                         page_overflow = append_overflow
                         for rem_k in pairable:
@@ -1903,7 +2115,10 @@ def _check_op_authority(
                             if chosen_idx < 0 and canon_rem in before_pos:
                                 target_pos = before_pos[canon_rem]
                                 for idx, cand in enumerate(eligible_grounded):
-                                    if idx not in used_elig and after_pos.get(_canonical_statement_key(cand)) == target_pos:
+                                    if (
+                                        idx not in used_elig
+                                        and after_pos.get(_canonical_statement_key(cand)) == target_pos
+                                    ):
                                         chosen_idx = idx
                                         break
                             if chosen_idx < 0:
@@ -1960,9 +2175,7 @@ def _check_op_authority(
                 for line in _grounded_distinct_additions(owner_messages, [after_map.get(k, k) for k in added_list])
             }
             explicit_canon_late = (
-                {_canonical_statement_key(t) for t in explicit_set_early}
-                if explicit_set_early is not None
-                else set()
+                {_canonical_statement_key(t) for t in explicit_set_early} if explicit_set_early is not None else set()
             )
             correct_staged_new: set[str] = set()
             correct_conflicts: list[MemoryPendingConflict] = []
@@ -1973,7 +2186,8 @@ def _check_op_authority(
                 is_grounded_late = cand_k in grounded_late_keys
                 target_k = next(
                     (
-                        bk for bk in before_order
+                        bk
+                        for bk in before_order
                         if bk in explicit_canon_late
                         and bk not in seen_correct_targets
                         and not _word_set_protected_by_keep_clause(owner_messages, _meaningful_words(before_map[bk]))
@@ -2053,11 +2267,7 @@ def _check_op_authority(
                 *(op.remove_lines or []),
                 *(r.old for r in (op.replace_lines or []) if _norm_bullet(r.old) in existing_norms),
             ]
-            added = [
-                r.new
-                for r in (op.replace_lines or [])
-                if r.new.strip() and _norm_bullet(r.old) in existing_norms
-            ]
+            added = [r.new for r in (op.replace_lines or []) if r.new.strip() and _norm_bullet(r.old) in existing_norms]
             if (
                 removed
                 and owner_messages is not None
@@ -2147,9 +2357,7 @@ def _apply_patch_to_body(body: str, op: MemoryPageDeltaOp) -> str:
                 lines = [line for idx, line in enumerate(lines) if idx not in retire_hits]
 
     if op.add_lines:
-        existing_norms = {
-            _norm_bullet(line) for line in lines if line.strip() and not line.lstrip().startswith("#")
-        }
+        existing_norms = {_norm_bullet(line) for line in lines if line.strip() and not line.lstrip().startswith("#")}
         to_add: list[str] = []
         for raw in op.add_lines:
             formatted = _format_bullet(raw)
@@ -2214,10 +2422,7 @@ def apply_paged_memory_deltas(
     if not delta.page_ops:
         return current_markdown
 
-    pages = [
-        PagedV2Section(p.slug, p.folder, p.updated, p.owner, p.body, p.raw_section, False)
-        for p in base_pages
-    ]
+    pages = [PagedV2Section(p.slug, p.folder, p.updated, p.owner, p.body, p.raw_section, False) for p in base_pages]
     by_slug = {p.slug: p for p in pages}
     verified = _verified_owner_requests(delta.owner_requests, owner_messages, mode, by_slug)
 
@@ -2633,11 +2838,7 @@ def keep_unplaced_v2_pages(
         return current_markdown
     before_pages = parse_paged_v2_document(current_markdown)
     draft_pages = parse_paged_v2_document(draft_markdown)
-    if (
-        not before_pages
-        or not draft_pages
-        or not set(CORE_PAGES).issubset({p.slug for p in before_pages})
-    ):
+    if not before_pages or not draft_pages or not set(CORE_PAGES).issubset({p.slug for p in before_pages}):
         raise MemoryRefused("CORE_LAYOUT_INVALID", "Fallback paged document is unparseable")
 
     placed_norm = {slug.strip().lower() for slug in placed if slug and slug.strip()}
@@ -2666,9 +2867,7 @@ def keep_unplaced_v2_pages(
             request_specs.append((before.slug, "remove", []))
             continue
 
-        replacements, additions, removals, section_heading = _diff_page_statements(
-            before.body, candidate.body
-        )
+        replacements, additions, removals, section_heading = _diff_page_statements(before.body, candidate.body)
         folder_update = (
             candidate.folder.strip().lower()
             if candidate.folder and _can_update_page_folder(before.slug, before.folder, candidate.folder)
@@ -2762,9 +2961,7 @@ def keep_unplaced_v2_pages(
             for quote in selected_msgs:
                 if len(owner_requests) >= 60:
                     break
-                owner_requests.append(
-                    MemoryOwnerRequest(page=slug, action=action, quote=quote, targets=chunk)
-                )
+                owner_requests.append(MemoryOwnerRequest(page=slug, action=action, quote=quote, targets=chunk))
 
     delta = DeltaPagedMemoryOutput(page_ops=page_ops, owner_requests=owner_requests)
     staged_conflicts: list[MemoryPendingConflict] = []
@@ -2794,9 +2991,7 @@ def neutralize_legacy_sentinels(text: str) -> str:
     )
 
 
-_PRIVATE_CORE_REDACTION = (
-    "- [Private detail held in memory; open with search_wiki or read_wiki_page when relevant]"
-)
+_PRIVATE_CORE_REDACTION = "- [Private detail held in memory; open with search_wiki or read_wiki_page when relevant]"
 
 
 _STRUCTURAL_CORE_HEADING_RE = re.compile(
@@ -2846,7 +3041,9 @@ def filter_legacy_turn_memory(
     markerless packet when `send_single_memory=True` (which would reopen stored pages in legacy Wiki
     tools), and neutralizes overview/excerpt sentinels across the entire output including appended text.
     """
-    blank_shell = "\n\n".join(f"<!-- PAGE: {slug} -->\n# {slug}.md" for slug in CORE_PAGES) if send_single_memory else ""
+    blank_shell = (
+        "\n\n".join(f"<!-- PAGE: {slug} -->\n# {slug}.md" for slug in CORE_PAGES) if send_single_memory else ""
+    )
     mem_slice = raw_text[:memory_end] if (memory_end is not None and 0 <= memory_end <= len(raw_text)) else raw_text
     tail_slice = raw_text[len(mem_slice) :].strip() if memory_end is not None else ""
     first_marker = _PAGE_MARKER_RE.search(mem_slice)
@@ -2941,6 +3138,7 @@ def filter_markdown_against_fence(
     reject_if_stripped: bool = False,
 ) -> tuple[str, int]:
     """Scrub fenced lines from paged or raw Markdown; raise `MEMORY_REMOVED_FACT` pre-write on blocked Undo."""
+
     def _is_line_blocked(line: str) -> bool:
         stripped = line.strip()
         if not stripped or stripped.startswith(("#", "<!--")):

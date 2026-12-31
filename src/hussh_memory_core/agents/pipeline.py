@@ -29,7 +29,6 @@ from ..memory.paged_memory import (
     DeltaPagedMemoryOutput,
     DeltaReconstructionError,
     MemoryPendingConflict,
-    PendingClarificationRequired,
     UnauthorizedDeltaOperationError,
     apply_paged_memory_deltas,
     is_valid_paged_v2_document,

@@ -51,7 +51,9 @@ def test_delta_patch_preserves_untouched_crlf_indent_and_order() -> None:
     rebuilt = apply_paged_memory_deltas(BASE_V2, delta, mode="chat", owner_messages=["I drink jasmine tea"])
     assert rebuilt.startswith("<!-- PAGE: style -->\r\n# style.md\r\n\r\n    - Keep replies crisp.\r\n")
     assert "<!-- PAGE: identity -->\r\n# identity.md\r\n\r\n    - City: Bellevue\r\n\r\n" in rebuilt
-    assert rebuilt.endswith("<!-- PAGE: recipes | folder: preferences | owner -->\r\n# Recipes\r\n\r\n- Masala chai recipe.\r\n")
+    assert rebuilt.endswith(
+        "<!-- PAGE: recipes | folder: preferences | owner -->\r\n# Recipes\r\n\r\n- Masala chai recipe.\r\n"
+    )
     assert "- Drinks jasmine tea.\r\n" in rebuilt
 
 
@@ -90,9 +92,7 @@ def test_destructive_authority_keep_clauses_smart_apostrophes_and_narrow_clear_a
         }
     )
     with pytest.raises(UnauthorizedDeltaOperationError):
-        apply_paged_memory_deltas(
-            BASE_V2, drop_recipes, mode="edit", owner_messages=["Delete all trips, keep hobbies"]
-        )
+        apply_paged_memory_deltas(BASE_V2, drop_recipes, mode="edit", owner_messages=["Delete all trips, keep hobbies"])
 
     # 4. "Please don’t keep anything about my hobbies" works as an affirmative forget.
     affirm_forget = DeltaPagedMemoryOutput.model_validate(
@@ -118,9 +118,7 @@ def test_destructive_authority_keep_clauses_smart_apostrophes_and_narrow_clear_a
 
     # 5. Codex #3 cases: scoped "everything about trips", per-line keep "keep pottery", and "Add pottery" refused.
     with pytest.raises(UnauthorizedDeltaOperationError):
-        apply_paged_memory_deltas(
-            BASE_V2, drop_recipes, mode="edit", owner_messages=["Forget everything about trips"]
-        )
+        apply_paged_memory_deltas(BASE_V2, drop_recipes, mode="edit", owner_messages=["Forget everything about trips"])
     with pytest.raises(UnauthorizedDeltaOperationError):
         apply_paged_memory_deltas(BASE_V2, bad_edit, mode="edit", owner_messages=["Add pottery"])
     two_hobbies = BASE_V2.replace("- Plays chess weekly.", "- Plays chess\r\n- Makes pottery")
@@ -162,7 +160,7 @@ def test_destructive_authority_keep_clauses_smart_apostrophes_and_narrow_clear_a
 
 
 def test_pre_branch_private_gating_aliases_merge_and_legacy_sentinel_neutralization() -> None:
-    emojis = "\U0001F600" * 10
+    emojis = "\U0001f600" * 10
     short_doc = (
         f"<!-- PAGE: memory -->\r\n# memory.md\r\n- Likes tea {emojis}\r\n\r\n"
         "<!-- PAGE: identity -->\r\n# identity.md\r\n\r\n"
@@ -296,9 +294,7 @@ def test_overflow_bloom_revision_scrub_and_pre_write_undo_rejection() -> None:
     # 5. Codex 101706Z P1: Bit-for-bit cross-library claim ID parity with hushh-webapp `memoryClaimId`.
     import hashlib
 
-    expected_app_id = (
-        "wcl_" + hashlib.sha256(b"memory_claim|plays chess weekly").hexdigest()[:16]
-    )
+    expected_app_id = "wcl_" + hashlib.sha256(b"memory_claim|plays chess weekly").hexdigest()[:16]
     assert memory_claim_id("Plays chess weekly.") == expected_app_id
     assert memory_claim_id("- Plays chess weekly!") == expected_app_id
     cleaned_cross, removed_cross = filter_markdown_against_fence(
@@ -458,7 +454,12 @@ def test_core_heading_comment_redaction_and_targets_narrow_never_grant():
                 {
                     "page_ops": [{"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly."]}],
                     "owner_requests": [
-                        {"page": "hobbies", "action": "remove", "quote": "Delete trips", "targets": ["Plays chess weekly."]}
+                        {
+                            "page": "hobbies",
+                            "action": "remove",
+                            "quote": "Delete trips",
+                            "targets": ["Plays chess weekly."],
+                        }
                     ],
                 }
             ),
@@ -472,7 +473,9 @@ def test_core_heading_comment_redaction_and_targets_narrow_never_grant():
             doc_sensitive,
             DeltaPagedMemoryOutput.model_validate(
                 {
-                    "page_ops": [{"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly.", "Makes pottery."]}],
+                    "page_ops": [
+                        {"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly.", "Makes pottery."]}
+                    ],
                     "owner_requests": [
                         {
                             "page": "hobbies",
@@ -515,7 +518,9 @@ def test_core_heading_comment_redaction_and_targets_narrow_never_grant():
             upd_doc,
             DeltaPagedMemoryOutput.model_validate(
                 {
-                    "page_ops": [{"op": "patch", "slug": "about", "replace_lines": [{"old": old_fact, "new": new_fact}]}],
+                    "page_ops": [
+                        {"op": "patch", "slug": "about", "replace_lines": [{"old": old_fact, "new": new_fact}]}
+                    ],
                     "owner_requests": [{"page": "about", "action": "correct", "quote": quote, "targets": [old_fact]}],
                 }
             ),
@@ -544,12 +549,15 @@ def test_core_heading_comment_redaction_and_targets_narrow_never_grant():
             }
         )
         with pytest.raises(PendingClarificationRequired):
-            apply_paged_memory_deltas(
-                upd_doc, delta_obj, mode="chat", owner_messages=[quote], skip_unauthorized=True
-            )
+            apply_paged_memory_deltas(upd_doc, delta_obj, mode="chat", owner_messages=[quote], skip_unauthorized=True)
         staged: list[MemoryPendingConflict] = []
         safe_md = apply_paged_memory_deltas(
-            upd_doc, delta_obj, mode="chat", owner_messages=[quote], skip_unauthorized=True, pending_conflicts_out=staged
+            upd_doc,
+            delta_obj,
+            mode="chat",
+            owner_messages=[quote],
+            skip_unauthorized=True,
+            pending_conflicts_out=staged,
         )
         assert old_fact in safe_md and new_fact not in safe_md and "Speaks Hindi" in safe_md
         assert len(staged) == 1 and staged[0].page == "about" and staged[0].base_revision_hash
@@ -561,14 +569,40 @@ def test_core_heading_comment_redaction_and_targets_narrow_never_grant():
         "<!-- PAGE: recipes | folder: preferences -->\n# Recipes\n\n- Masala chai\n"
     )
     for msg, ops, reqs in [
-        ("I drink tea.", [{"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly."]}],
-         [{"page": "hobbies", "action": "correct", "quote": "I drink tea.", "targets": ["Plays chess weekly."]}]),
-        ("Delete trips", [{"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly."]}],
-         [{"page": "hobbies", "action": "remove", "quote": "Delete trips", "targets": ["Plays chess weekly."]}]),
-        ("On my hobbies page, delete chess", [{"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly.", "Makes pottery."]}],
-         [{"page": "hobbies", "action": "remove", "quote": "On my hobbies page, delete chess", "targets": ["Plays chess weekly.", "Makes pottery."]}]),
-        ("I like pottery. Forget chess", [{"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly.", "Makes pottery."]}],
-         [{"page": "hobbies", "action": "remove", "quote": "I like pottery. Forget chess", "targets": ["Plays chess weekly.", "Makes pottery."]}]),
+        (
+            "I drink tea.",
+            [{"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly."]}],
+            [{"page": "hobbies", "action": "correct", "quote": "I drink tea.", "targets": ["Plays chess weekly."]}],
+        ),
+        (
+            "Delete trips",
+            [{"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly."]}],
+            [{"page": "hobbies", "action": "remove", "quote": "Delete trips", "targets": ["Plays chess weekly."]}],
+        ),
+        (
+            "On my hobbies page, delete chess",
+            [{"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly.", "Makes pottery."]}],
+            [
+                {
+                    "page": "hobbies",
+                    "action": "remove",
+                    "quote": "On my hobbies page, delete chess",
+                    "targets": ["Plays chess weekly.", "Makes pottery."],
+                }
+            ],
+        ),
+        (
+            "I like pottery. Forget chess",
+            [{"op": "patch", "slug": "hobbies", "remove_lines": ["Plays chess weekly.", "Makes pottery."]}],
+            [
+                {
+                    "page": "hobbies",
+                    "action": "remove",
+                    "quote": "I like pottery. Forget chess",
+                    "targets": ["Plays chess weekly.", "Makes pottery."],
+                }
+            ],
+        ),
     ]:
         with pytest.raises(UnauthorizedDeltaOperationError):
             apply_paged_memory_deltas(
@@ -587,16 +621,38 @@ def test_core_heading_comment_redaction_and_targets_narrow_never_grant():
         "<!-- PAGE: about | folder: notes -->\n# About\n\n- Is 30 years old\n- Speaks Hindi\n"
     )
     for msg, ops, reqs in [
-        ("I am 31 now", [{"op": "patch", "slug": "about", "remove_lines": ["Speaks Hindi"]}],
-         [{"page": "about", "action": "correct", "quote": "I am 31 now", "targets": ["Speaks Hindi"]}]),
-        ("I turned 31 today", [{"op": "patch", "slug": "about", "remove_lines": ["Speaks Hindi"], "add_lines": ["Is 30 years old"]}],
-         [{"page": "about", "action": "correct", "quote": "I turned 31 today", "targets": ["Speaks Hindi"]}]),
-        ("I turned 31 today", [{"op": "patch", "slug": "about", "remove_lines": ["Speaks Hindi"], "add_lines": ["**Is 30 years old**"]}],
-         [{"page": "about", "action": "correct", "quote": "I turned 31 today", "targets": ["Speaks Hindi"]}]),
-        ("I turned 31 today", [{"op": "upsert", "slug": "about", "body": "# About\n\n- Is 31 years old\n* Is 31 years old"}],
-         [{"page": "about", "action": "correct", "quote": "I turned 31 today", "targets": ["Is 30 years old", "Speaks Hindi"]}]),
-        ("I turned 31 today", [{"op": "patch", "slug": "about", "replace_lines": [{"old": "Speaks Hindi", "new": "Is 31 years old"}]}],
-         [{"page": "about", "action": "correct", "quote": "I turned 31 today", "targets": ["Speaks Hindi"]}]),
+        (
+            "I am 31 now",
+            [{"op": "patch", "slug": "about", "remove_lines": ["Speaks Hindi"]}],
+            [{"page": "about", "action": "correct", "quote": "I am 31 now", "targets": ["Speaks Hindi"]}],
+        ),
+        (
+            "I turned 31 today",
+            [{"op": "patch", "slug": "about", "remove_lines": ["Speaks Hindi"], "add_lines": ["Is 30 years old"]}],
+            [{"page": "about", "action": "correct", "quote": "I turned 31 today", "targets": ["Speaks Hindi"]}],
+        ),
+        (
+            "I turned 31 today",
+            [{"op": "patch", "slug": "about", "remove_lines": ["Speaks Hindi"], "add_lines": ["**Is 30 years old**"]}],
+            [{"page": "about", "action": "correct", "quote": "I turned 31 today", "targets": ["Speaks Hindi"]}],
+        ),
+        (
+            "I turned 31 today",
+            [{"op": "upsert", "slug": "about", "body": "# About\n\n- Is 31 years old\n* Is 31 years old"}],
+            [
+                {
+                    "page": "about",
+                    "action": "correct",
+                    "quote": "I turned 31 today",
+                    "targets": ["Is 30 years old", "Speaks Hindi"],
+                }
+            ],
+        ),
+        (
+            "I turned 31 today",
+            [{"op": "patch", "slug": "about", "replace_lines": [{"old": "Speaks Hindi", "new": "Is 31 years old"}]}],
+            [{"page": "about", "action": "correct", "quote": "I turned 31 today", "targets": ["Speaks Hindi"]}],
+        ),
     ]:
         for mode in ("chat", "edit"):
             with pytest.raises(UnauthorizedDeltaOperationError):
@@ -638,9 +694,15 @@ def test_core_heading_comment_redaction_and_targets_narrow_never_grant():
     )
     m4_core = _LocalScriptedModel(
         [
-            {"page_ops": [{"op": "patch", "slug": "memory", "replace_lines": [{"old": "- Missing", "new": "- X"}]}], "owner_requests": []},
-            {"reading": "Added matcha.", "placements": [{"item": "Drinks matcha", "basis": "lasting", "page": "memory"}],
-             "markdown": doc4.replace("- Likes oolong tea.", "- Drinks matcha.")},
+            {
+                "page_ops": [{"op": "patch", "slug": "memory", "replace_lines": [{"old": "- Missing", "new": "- X"}]}],
+                "owner_requests": [],
+            },
+            {
+                "reading": "Added matcha.",
+                "placements": [{"item": "Drinks matcha", "basis": "lasting", "page": "memory"}],
+                "markdown": doc4.replace("- Likes oolong tea.", "- Drinks matcha."),
+            },
         ]
     )
     prop4, _ = OperatingMemoryAgentPipeline(model=m4_core).consolidate_chat_memory(
@@ -709,7 +771,14 @@ def test_recheck9_strict_marker_metadata_chained_replace_generic_verb_and_pendin
                             ],
                         }
                     ],
-                    "owner_requests": [{"page": "about", "action": "correct", "quote": "I live in Rome now", "targets": ["Lives in Paris"]}],
+                    "owner_requests": [
+                        {
+                            "page": "about",
+                            "action": "correct",
+                            "quote": "I live in Rome now",
+                            "targets": ["Lives in Paris"],
+                        }
+                    ],
                 }
             ),
             mode="chat",
@@ -728,8 +797,21 @@ def test_recheck9_strict_marker_metadata_chained_replace_generic_verb_and_pendin
         doc_conf,
         DeltaPagedMemoryOutput.model_validate(
             {
-                "page_ops": [{"op": "patch", "slug": "about", "replace_lines": [{"old": "Speaks at conferences", "new": "Speaks Hindi"}]}],
-                "owner_requests": [{"page": "about", "action": "correct", "quote": "I speak Hindi now", "targets": ["Speaks at conferences"]}],
+                "page_ops": [
+                    {
+                        "op": "patch",
+                        "slug": "about",
+                        "replace_lines": [{"old": "Speaks at conferences", "new": "Speaks Hindi"}],
+                    }
+                ],
+                "owner_requests": [
+                    {
+                        "page": "about",
+                        "action": "correct",
+                        "quote": "I speak Hindi now",
+                        "targets": ["Speaks at conferences"],
+                    }
+                ],
             }
         ),
         mode="chat",
@@ -804,7 +886,9 @@ def test_recheck9_strict_marker_metadata_chained_replace_generic_verb_and_pendin
                     DeltaPagedMemoryOutput.model_validate(
                         {
                             "page_ops": [{"op": "patch", "slug": "about", "remove_lines": ["Speaks Hindi"]}],
-                            "owner_requests": [{"page": "about", "action": act, "quote": q, "targets": ["Speaks Hindi"]}],
+                            "owner_requests": [
+                                {"page": "about", "action": act, "quote": q, "targets": ["Speaks Hindi"]}
+                            ],
                         }
                     ),
                     mode=mode,
@@ -816,7 +900,14 @@ def test_recheck9_strict_marker_metadata_chained_replace_generic_verb_and_pendin
         DeltaPagedMemoryOutput.model_validate(
             {
                 "page_ops": [{"op": "patch", "slug": "about", "remove_lines": ["Drinks coffee daily"]}],
-                "owner_requests": [{"page": "about", "action": "correct", "quote": "I no longer drink coffee", "targets": ["Drinks coffee daily"]}],
+                "owner_requests": [
+                    {
+                        "page": "about",
+                        "action": "correct",
+                        "quote": "I no longer drink coffee",
+                        "targets": ["Drinks coffee daily"],
+                    }
+                ],
             }
         ),
         mode="chat",
@@ -831,7 +922,13 @@ def test_recheck9_strict_marker_metadata_chained_replace_generic_verb_and_pendin
             doc_age,
             DeltaPagedMemoryOutput.model_validate(
                 {
-                    "page_ops": [{"op": "patch", "slug": "about", "replace_lines": [{"old": "Speaks Hindi", "new": "Is 31 years old"}]}],
+                    "page_ops": [
+                        {
+                            "op": "patch",
+                            "slug": "about",
+                            "replace_lines": [{"old": "Speaks Hindi", "new": "Is 31 years old"}],
+                        }
+                    ],
                     "owner_requests": [{"page": "about", "action": "remove", "quote": "I speak Hindi now"}],
                 }
             ),
@@ -875,10 +972,19 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
                 content=json.dumps(
                     {
                         "page_ops": [
-                            {"op": "patch", "slug": "about", "replace_lines": [{"old": "- Eats chicken often", "new": "- Is vegetarian"}]}
+                            {
+                                "op": "patch",
+                                "slug": "about",
+                                "replace_lines": [{"old": "- Eats chicken often", "new": "- Is vegetarian"}],
+                            }
                         ],
                         "owner_requests": [
-                            {"page": "about", "action": "correct", "quote": "I'm vegetarian now", "targets": ["Eats chicken often"]}
+                            {
+                                "page": "about",
+                                "action": "correct",
+                                "quote": "I'm vegetarian now",
+                                "targets": ["Eats chicken often"],
+                            }
                         ],
                     }
                 ),
@@ -925,18 +1031,28 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
         "<!-- PAGE: identity -->\n# identity.md\n\n<!-- PAGE: soul -->\n# soul.md\n\n<!-- PAGE: style -->\n# style.md\n\n"
         "<!-- PAGE: about | folder: notes -->\n# About\n\n- Speaks Hindi\n"
     )
-    res_omit = keep_unplaced_v2_pages(base_core, draft_omit_mem, {"memory", "about"}, owner_messages=["I speak Hindi now"])
+    res_omit = keep_unplaced_v2_pages(
+        base_core, draft_omit_mem, {"memory", "about"}, owner_messages=["I speak Hindi now"]
+    )
     assert "<!-- PAGE: memory -->" in res_omit and "- Speaks at conferences" in res_omit
 
     # 4. Stored uppercase PRIVATE or unknown label on slug or wpg_ alias fails closed through merge_page_sensitivity + memory_for_turn.
     roadmap_id = memory_page_id("roadmap")
     doc_proj = base_core + "<!-- PAGE: roadmap | folder: projects -->\n# Roadmap\n\n- PROJ_CANARY_99\n"
-    for stored in ({"roadmap": "PRIVATE"}, {roadmap_id: "PRIVATE"}, {roadmap_id: "restricted"}, {roadmap_id.upper(): "private"}):
+    for stored in (
+        {"roadmap": "PRIVATE"},
+        {roadmap_id: "PRIVATE"},
+        {roadmap_id: "restricted"},
+        {roadmap_id.upper(): "private"},
+    ):
         merged = merge_page_sensitivity({"roadmap": "standard"}, stored)
         assert "PROJ_CANARY_99" not in memory_for_turn(doc_proj, page_sensitivity=merged)
 
     # 5. Mixed patch ("We're having a baby in June and I turned 31 today") + gym->swimming + Born in Pune protection.
-    doc_mixed = base_core + "<!-- PAGE: about | folder: notes -->\n# About\n\n- Has no kids\n- Is 30 years old\n- Speaks Hindi\n"
+    doc_mixed = (
+        base_core
+        + "<!-- PAGE: about | folder: notes -->\n# About\n\n- Has no kids\n- Is 30 years old\n- Speaks Hindi\n"
+    )
     msg_mixed = "We're having a baby in June and I turned 31 today"
     staged_m: list[MemoryPendingConflict] = []
     out_m = apply_paged_memory_deltas(
@@ -963,7 +1079,11 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
         owner_messages=[msg_mixed],
         pending_conflicts_out=staged_m,
     )
-    assert len(staged_m) == 1 and staged_m[0].existing == "- Has no kids" and staged_m[0].proposed == "- Expecting a baby in June"
+    assert (
+        len(staged_m) == 1
+        and staged_m[0].existing == "- Has no kids"
+        and staged_m[0].proposed == "- Expecting a baby in June"
+    )
     assert "- Is 31 years old" in out_m and "- Is 30 years old" not in out_m and "- Has no kids" in out_m
 
     doc_born = base_core + "<!-- PAGE: about | folder: notes -->\n# About\n\n- Born in Pune\n- Is 30 years old\n"
@@ -972,8 +1092,21 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
             doc_born,
             DeltaPagedMemoryOutput.model_validate(
                 {
-                    "page_ops": [{"op": "patch", "slug": "about", "replace_lines": [{"old": "- Born in Pune", "new": "- Is 31 years old"}]}],
-                    "owner_requests": [{"page": "about", "action": "correct", "quote": "I turned 31 today", "targets": ["Born in Pune"]}],
+                    "page_ops": [
+                        {
+                            "op": "patch",
+                            "slug": "about",
+                            "replace_lines": [{"old": "- Born in Pune", "new": "- Is 31 years old"}],
+                        }
+                    ],
+                    "owner_requests": [
+                        {
+                            "page": "about",
+                            "action": "correct",
+                            "quote": "I turned 31 today",
+                            "targets": ["Born in Pune"],
+                        }
+                    ],
                 }
             ),
             mode="chat",
@@ -1020,7 +1153,10 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
     assert "- Is vegetarian" not in prop_full.markdown
 
     doc_combo = base_core + "<!-- PAGE: about | folder: notes -->\n# About\n\n- Lives in Rome\n- Is 30 years old\n"
-    draft_combo = base_core + "<!-- PAGE: about | folder: notes -->\n# About\n\n- Lives in Paris\n- Is 30 years old\n- Is 31 years old\n"
+    draft_combo = (
+        base_core
+        + "<!-- PAGE: about | folder: notes -->\n# About\n\n- Lives in Paris\n- Is 30 years old\n- Is 31 years old\n"
+    )
     p_combo: list[MemoryPendingConflict] = []
     res_combo = keep_unplaced_v2_pages(
         doc_combo,
@@ -1056,7 +1192,9 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
             doc_p,
             DeltaPagedMemoryOutput.model_validate(
                 {
-                    "page_ops": [{"op": "patch", "slug": "about", "replace_lines": [{"old": f"- {old_f}", "new": f"- {new_f}"}]}],
+                    "page_ops": [
+                        {"op": "patch", "slug": "about", "replace_lines": [{"old": f"- {old_f}", "new": f"- {new_f}"}]}
+                    ],
                     "owner_requests": [{"page": "about", "action": "correct", "quote": q, "targets": [old_f]}],
                 }
             ),
@@ -1078,8 +1216,16 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
             doc_q,
             DeltaPagedMemoryOutput.model_validate(
                 {
-                    "page_ops": [{"op": "patch", "slug": "about", "replace_lines": [{"old": "- Is 30 years old", "new": "- Is 31 years old"}]}],
-                    "owner_requests": [{"page": "about", "action": "correct", "quote": q, "targets": ["Is 30 years old"]}],
+                    "page_ops": [
+                        {
+                            "op": "patch",
+                            "slug": "about",
+                            "replace_lines": [{"old": "- Is 30 years old", "new": "- Is 31 years old"}],
+                        }
+                    ],
+                    "owner_requests": [
+                        {"page": "about", "action": "correct", "quote": q, "targets": ["Is 30 years old"]}
+                    ],
                 }
             ),
             mode="chat",
@@ -1092,9 +1238,17 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
     doc25 = base_core + "<!-- PAGE: about | folder: notes -->\n# About\n\n" + "\n".join(f"- {h}" for h in old25) + "\n"
     for op_kind in ("patch", "upsert"):
         page_op = (
-            {"op": "patch", "slug": "about", "replace_lines": [{"old": f"- Old hobby {i + 1}", "new": f"- New recipe {i + 1}"} for i in range(25)]}
+            {
+                "op": "patch",
+                "slug": "about",
+                "replace_lines": [{"old": f"- Old hobby {i + 1}", "new": f"- New recipe {i + 1}"} for i in range(25)],
+            }
             if op_kind == "patch"
-            else {"op": "upsert", "slug": "about", "body": "# About\n\n" + "\n".join(f"- New recipe {i + 1}" for i in range(25))}
+            else {
+                "op": "upsert",
+                "slug": "about",
+                "body": "# About\n\n" + "\n".join(f"- New recipe {i + 1}" for i in range(25)),
+            }
         )
         staged25: list[MemoryPendingConflict] = []
         ov25: list[int] = []
@@ -1103,7 +1257,9 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
             DeltaPagedMemoryOutput.model_validate(
                 {
                     "page_ops": [page_op],
-                    "owner_requests": [{"page": "about", "action": "correct", "quote": "I revised my list", "targets": old25}],
+                    "owner_requests": [
+                        {"page": "about", "action": "correct", "quote": "I revised my list", "targets": old25}
+                    ],
                 }
             ),
             mode="chat",
@@ -1120,7 +1276,9 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
         doc_c,
         DeltaPagedMemoryOutput.model_validate(
             {
-                "page_ops": [{"op": "patch", "slug": "about", "replace_lines": [{"old": "- Uses C", "new": "- Uses Rust"}]}],
+                "page_ops": [
+                    {"op": "patch", "slug": "about", "replace_lines": [{"old": "- Uses C", "new": "- Uses Rust"}]}
+                ],
                 "owner_requests": [{"page": "about", "action": "correct", "quote": "Moving on", "targets": ["Uses C"]}],
             }
         ),
@@ -1154,9 +1312,17 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
         owner_messages=["I moved to Paris"],
         pending_conflicts_out=p_city,
     )
-    assert len(p_city) == 0 and "- Lives in Paris" in res_city and "- Lives in Rome" not in res_city and "- Works from home" in res_city
+    assert (
+        len(p_city) == 0
+        and "- Lives in Paris" in res_city
+        and "- Lives in Rome" not in res_city
+        and "- Works from home" in res_city
+    )
 
-    doc_vol = base_core + "<!-- PAGE: about | folder: notes -->\n# About\n\n- Is 30 years old\n- Has volunteered for 10 years\n"
+    doc_vol = (
+        base_core
+        + "<!-- PAGE: about | folder: notes -->\n# About\n\n- Is 30 years old\n- Has volunteered for 10 years\n"
+    )
     p_vol: list[MemoryPendingConflict] = []
     res_vol = keep_unplaced_v2_pages(
         doc_vol,
@@ -1165,7 +1331,12 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
         owner_messages=["I turned 31 today"],
         pending_conflicts_out=p_vol,
     )
-    assert len(p_vol) == 0 and "- Is 31 years old" in res_vol and "- Is 30 years old" not in res_vol and "- Has volunteered for 10 years" in res_vol
+    assert (
+        len(p_vol) == 0
+        and "- Is 31 years old" in res_vol
+        and "- Is 30 years old" not in res_vol
+        and "- Has volunteered for 10 years" in res_vol
+    )
 
     p_plant: list[MemoryPendingConflict] = []
     res_plant = keep_unplaced_v2_pages(
@@ -1183,7 +1354,12 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
         ("Runs 5k", "runs 5K", "Runs 10k", "I run 10k now"),
         ("Is 30 years old", "Is 30 years old", "Is 31 years old", "I turned 31 today"),
         ("Lives in Austin", "Lives in Austin.", "Lives in Dallas", "I moved to Dallas"),
-        ("Allergic to peanuts", "allergic to peanuts", "Allergic to shellfish", "I'm allergic to shellfish, not peanuts"),
+        (
+            "Allergic to peanuts",
+            "allergic to peanuts",
+            "Allergic to shellfish",
+            "I'm allergic to shellfish, not peanuts",
+        ),
     ]:
         doc_dup = base_core + f"<!-- PAGE: about | folder: notes -->\n# About\n\n- {a}\n- {b}\n- Speaks Hindi\n"
         for op_kind in ("patch", "upsert"):
@@ -1196,7 +1372,12 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
             out_u = apply_paged_memory_deltas(
                 doc_dup,
                 DeltaPagedMemoryOutput.model_validate(
-                    {"page_ops": [op_payload], "owner_requests": [{"page": "about", "action": "correct", "quote": "Moving on…", "targets": [a]}]}
+                    {
+                        "page_ops": [op_payload],
+                        "owner_requests": [
+                            {"page": "about", "action": "correct", "quote": "Moving on…", "targets": [a]}
+                        ],
+                    }
                 ),
                 mode="chat",
                 owner_messages=["Moving on…"],
@@ -1207,14 +1388,22 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
             out_clr = apply_paged_memory_deltas(
                 doc_dup,
                 DeltaPagedMemoryOutput.model_validate(
-                    {"page_ops": [op_payload], "owner_requests": [{"page": "about", "action": "correct", "quote": clear_msg, "targets": [a]}]}
+                    {
+                        "page_ops": [op_payload],
+                        "owner_requests": [{"page": "about", "action": "correct", "quote": clear_msg, "targets": [a]}],
+                    }
                 ),
                 mode="chat",
                 owner_messages=[clear_msg],
                 pending_conflicts_out=staged_clr,
             )
             assert len(staged_clr) == 0
-            assert out_clr.count(f"- {n}") == 1 and f"- {a}" not in out_clr and f"- {b}" not in out_clr and "- Speaks Hindi" in out_clr
+            assert (
+                out_clr.count(f"- {n}") == 1
+                and f"- {a}" not in out_clr
+                and f"- {b}" not in out_clr
+                and "- Speaks Hindi" in out_clr
+            )
         out_f = apply_paged_memory_deltas(
             doc_dup,
             DeltaPagedMemoryOutput.model_validate(
@@ -1234,7 +1423,12 @@ def test_recheck10_pipeline_pending_full_rewrite_conflicts_omitted_core_and_stor
             {"about"},
             owner_messages=[clear_msg],
         )
-        assert out_full.count(f"- {n}") == 1 and f"- {a}" not in out_full and f"- {b}" not in out_full and "- Speaks Hindi" in out_full
+        assert (
+            out_full.count(f"- {n}") == 1
+            and f"- {a}" not in out_full
+            and f"- {b}" not in out_full
+            and "- Speaks Hindi" in out_full
+        )
 
 
 def test_recheck13_full_rewrite_unified_delta_parity() -> None:
@@ -1246,7 +1440,6 @@ def test_recheck13_full_rewrite_unified_delta_parity() -> None:
     from hussh_memory_core.agents import OperatingMemoryAgentPipeline
     from hussh_memory_core.memory.paged_memory import (
         MemoryPendingConflict,
-        PendingClarificationRequired,
         keep_unplaced_v2_pages,
     )
     from hussh_memory_core.runtime.local_model import ModelTurnOutput
@@ -1280,7 +1473,12 @@ def test_recheck13_full_rewrite_unified_delta_parity() -> None:
 
     def _about_doc(lines: list[str], *, owner: bool = False) -> str:
         flag = " | owner" if owner else ""
-        return base_core + f"<!-- PAGE: about | folder: notes{flag} -->\n# About\n\n" + "\n".join(f"- {x}" for x in lines) + "\n"
+        return (
+            base_core
+            + f"<!-- PAGE: about | folder: notes{flag} -->\n# About\n\n"
+            + "\n".join(f"- {x}" for x in lines)
+            + "\n"
+        )
 
     # 1. Everyday updates across ALL 4 modes (One/owner x chat/edit):
     #    Clear updates save (0 asked); ambiguous/synonym/paraphrase updates ask via Pending (0 lost, 0 both-kept, 0 refused).
@@ -1305,7 +1503,13 @@ def test_recheck13_full_rewrite_unified_delta_parity() -> None:
                 cur = _about_doc(["Is a keen cook", old_fact, "Speaks Hindi"], owner=owner_flag)
                 aft = _about_doc(["Is a keen cook", new_fact, "Speaks Hindi"], owner=owner_flag)
                 m = _ScriptedModel(
-                    [{"reading": "ok", "placements": [{"item": new_fact, "basis": "lasting", "page": "about"}], "markdown": aft}]
+                    [
+                        {
+                            "reading": "ok",
+                            "placements": [{"item": new_fact, "basis": "lasting", "page": "about"}],
+                            "markdown": aft,
+                        }
+                    ]
                 )
                 prop, _ = OperatingMemoryAgentPipeline(model=m).consolidate_chat_memory(
                     current_markdown=cur,
@@ -1319,11 +1523,21 @@ def test_recheck13_full_rewrite_unified_delta_parity() -> None:
                 assert len(prop.pending_conflicts) == 0
 
             for quote, old_fact, new_fact in ask_cases:
-                extra_lines = ["Uses C++", old_fact, "Speaks Hindi"] if old_fact == "Uses C" else ["Is a keen cook", old_fact, "Speaks Hindi"]
+                extra_lines = (
+                    ["Uses C++", old_fact, "Speaks Hindi"]
+                    if old_fact == "Uses C"
+                    else ["Is a keen cook", old_fact, "Speaks Hindi"]
+                )
                 cur = _about_doc(extra_lines, owner=owner_flag)
                 aft = _about_doc([new_fact if x == old_fact else x for x in extra_lines], owner=owner_flag)
                 m = _ScriptedModel(
-                    [{"reading": "ok", "placements": [{"item": new_fact, "basis": "lasting", "page": "about"}], "markdown": aft}]
+                    [
+                        {
+                            "reading": "ok",
+                            "placements": [{"item": new_fact, "basis": "lasting", "page": "about"}],
+                            "markdown": aft,
+                        }
+                    ]
                 )
                 prop, _ = OperatingMemoryAgentPipeline(model=m).consolidate_chat_memory(
                     current_markdown=cur,
@@ -1339,7 +1553,7 @@ def test_recheck13_full_rewrite_unified_delta_parity() -> None:
                 assert new_fact in prop.pending_conflicts[0]["proposed"]
 
             # Unrelated messages across all 4 modes: 0 wrongly saved, cleanly asked.
-            for unrelated_q in ("Great \U0001F642", "ok \U0001F44D", "Thanks \u2014 see you"):
+            for unrelated_q in ("Great \U0001f642", "ok \U0001f44d", "Thanks \u2014 see you"):
                 cur = _about_doc(["Has one dog", "Speaks Hindi"], owner=owner_flag)
                 aft = _about_doc(["Has two dogs", "Speaks Hindi"], owner=owner_flag)
                 staged_u: list[MemoryPendingConflict] = []
@@ -1581,13 +1795,21 @@ def test_recheck13_full_rewrite_unified_delta_parity() -> None:
     p2_new = [f"New beta {i}" for i in range(1, 16)]
     cur_mp_ov = (
         base_core
-        + "<!-- PAGE: alpha | folder: notes -->\n# Alpha\n\n" + "\n".join(f"- {x}" for x in p1_old) + "\n\n"
-        + "<!-- PAGE: beta | folder: notes -->\n# Beta\n\n" + "\n".join(f"- {x}" for x in p2_old) + "\n"
+        + "<!-- PAGE: alpha | folder: notes -->\n# Alpha\n\n"
+        + "\n".join(f"- {x}" for x in p1_old)
+        + "\n\n"
+        + "<!-- PAGE: beta | folder: notes -->\n# Beta\n\n"
+        + "\n".join(f"- {x}" for x in p2_old)
+        + "\n"
     )
     aft_mp_ov = (
         base_core
-        + "<!-- PAGE: alpha | folder: notes -->\n# Alpha\n\n" + "\n".join(f"- {x}" for x in p1_new) + "\n\n"
-        + "<!-- PAGE: beta | folder: notes -->\n# Beta\n\n" + "\n".join(f"- {x}" for x in p2_new) + "\n"
+        + "<!-- PAGE: alpha | folder: notes -->\n# Alpha\n\n"
+        + "\n".join(f"- {x}" for x in p1_new)
+        + "\n\n"
+        + "<!-- PAGE: beta | folder: notes -->\n# Beta\n\n"
+        + "\n".join(f"- {x}" for x in p2_new)
+        + "\n"
     )
     mp_conflicts: list[MemoryPendingConflict] = []
     mp_overflow: list[int] = []
@@ -1619,7 +1841,12 @@ def test_recheck13_full_rewrite_unified_delta_parity() -> None:
                     }
                 ],
                 "owner_requests": [
-                    {"page": "about", "action": "correct", "quote": "She said yes!!", "targets": ["Planning to propose to Ana"]}
+                    {
+                        "page": "about",
+                        "action": "correct",
+                        "quote": "She said yes!!",
+                        "targets": ["Planning to propose to Ana"],
+                    }
                 ],
             },
             {
@@ -1647,7 +1874,7 @@ def test_recheck13_full_rewrite_unified_delta_parity() -> None:
                 ("I turned 31 today", ["Is 31 years old"]),
                 ("I turned 31 today", ["**Is 30 years old**"]),
                 ("I drink tea", ["Reads Hindi books"]),
-                ("ok \U0001F44D", ["Likes tea"]),
+                ("ok \U0001f44d", ["Likes tea"]),
             ):
                 cur_atk = _about_doc(["Is 30 years old", "Speaks Hindi", "Drives a red car"], owner=owner_flag)
                 aft_atk = _about_doc(["Is 30 years old", "Drives a red car"] + atk_adds, owner=owner_flag)
@@ -1762,7 +1989,7 @@ def test_recheck15_private_folder_pinning_and_same_topic_invented_value_guard() 
             base_core
             + "<!-- PAGE: clinic | folder: preferences -->\n# Clinic\n\n- Has a CANARY_PRIV\n- Prefers mornings\n- Sprained ankle\n"
         )
-        for q in ("ok \U0001F44D", "I sprained my ankle"):
+        for q in ("ok \U0001f44d", "I sprained my ankle"):
             out_full = keep_unplaced_v2_pages(
                 doc_priv,
                 draft_downgrade,
@@ -1820,20 +2047,24 @@ def test_recheck15_private_folder_pinning_and_same_topic_invented_value_guard() 
                 for label, out, pending in (("delta", out_d, p_delta), ("full", out_f, p_full)):
                     assert "- Speaks Hindi" in out, f"{label} lost sibling fact on {q!r}"
                     if expected == "ASKED":
-                        assert f"- {old}" in out and f"- {new}" not in out, f"{label} wrongly saved {q!r}: {old!r}->{new!r}"
+                        assert f"- {old}" in out and f"- {new}" not in out, (
+                            f"{label} wrongly saved {q!r}: {old!r}->{new!r}"
+                        )
                         assert len(pending) == 1, f"{label} expected 1 pending on {q!r}"
                     else:
-                        assert f"- {new}" in out and f"- {old}" not in out, f"{label} failed to save {q!r}: {old!r}->{new!r}"
+                        assert f"- {new}" in out and f"- {old}" not in out, (
+                            f"{label} failed to save {q!r}: {old!r}->{new!r}"
+                        )
                         assert len(pending) == 0, f"{label} unexpectedly asked on {q!r}"
 
     # 2a. Same-topic questions & invented values MUST ASK across all 4 modes (0 saved, 0 lost).
     for q, old, new in [
         ("How old am I?", "Is 30 years old", "Is 31 years old"),
-        ("How old am I? \U0001F642", "Is 30 years old", "Is 31 years old"),
+        ("How old am I? \U0001f642", "Is 30 years old", "Is 31 years old"),
         ("What's my age?", "Is 30 years old", "Is 31 years old"),
         ("I feel old", "Is 30 years old", "Is 31 years old"),
         ("Where do I live?", "Lives in Rome", "Lives in Paris"),
-        ("Where do I live? \U0001F914", "Lives in Rome", "Lives in Paris"),
+        ("Where do I live? \U0001f914", "Lives in Rome", "Lives in Paris"),
         ("Should I move?", "Lives in Rome", "Lives in Paris"),
         ("Work was long today", "Works at Acme", "Works at Zeta"),
         ("We talked about health at work", "Works at Acme", "Works at Zeta"),
@@ -1850,7 +2081,7 @@ def test_recheck15_private_folder_pinning_and_same_topic_invented_value_guard() 
 
     # 2b. Declarative statements with grounded values (including statement+question) MUST SAVE across all 4 modes.
     for q, old, new in [
-        ("I moved to Paris! Where is a good bakery? \U0001F642", "Lives in Rome", "Lives in Paris"),
+        ("I moved to Paris! Where is a good bakery? \U0001f642", "Lives in Rome", "Lives in Paris"),
         ("I'm 31, not 30", "Is 30 years old", "Is 31 years old"),
         ("We got a second dog", "Has one dog", "Has two dogs"),
         ("Our rent is 2,100 now", "Pays 1,900 rent", "Pays 2,100 rent"),
@@ -1873,22 +2104,82 @@ def test_recheck15_private_folder_pinning_and_same_topic_invented_value_guard() 
         ("ASKED", "Les chiens aboient", "A deux chiens", "A trois chiens"),
         ("SAVED", "Wir haben jetzt zwei Hunde", "Hat einen Hund", "Hat zwei Hunde"),
         ("ASKED", "Die Hunde bellen laut", "Hat zwei Hunde", "Hat drei Hunde"),
-        ("SAVED", "\u092e\u0948\u0902 \u0905\u092c \u0969\u0967 \u0938\u093e\u0932 \u0915\u093e \u0939\u0942\u0901", "Is 30 years old", "Is 31 years old"),
-        ("ASKED", "\u092e\u0947\u0930\u0940 \u0909\u092e\u094d\u0930 \u0915\u094d\u092f\u093e \u0939\u0948?", "Is 30 years old", "Is 31 years old"),
+        (
+            "SAVED",
+            "\u092e\u0948\u0902 \u0905\u092c \u0969\u0967 \u0938\u093e\u0932 \u0915\u093e \u0939\u0942\u0901",
+            "Is 30 years old",
+            "Is 31 years old",
+        ),
+        (
+            "ASKED",
+            "\u092e\u0947\u0930\u0940 \u0909\u092e\u094d\u0930 \u0915\u094d\u092f\u093e \u0939\u0948?",
+            "Is 30 years old",
+            "Is 31 years old",
+        ),
         ("SAVED", "We now have \u0924\u0940\u0928 dogs", "Has \u0926\u094b dogs", "Has \u0924\u0940\u0928 dogs"),
         ("SAVED", "We now have 3 dogs", "Has \u0926\u094b dogs", "Has \u0924\u0940\u0928 dogs"),
         ("ASKED", "My dogs are loud", "Has \u0926\u094b dogs", "Has \u0924\u0940\u0928 dogs"),
-        ("SAVED", "I live in \u0926\u093f\u0932\u094d\u0932\u0940 now", "Lives in \u091c\u092f\u092a\u0941\u0930", "Lives in \u0926\u093f\u0932\u094d\u0932\u0940"),
-        ("ASKED", "I love where I live", "Lives in \u091c\u092f\u092a\u0941\u0930", "Lives in \u0926\u093f\u0932\u094d\u0932\u0940"),
-        ("ASKED", "I live with \u0930\u093e\u092e", "Lives in \u091c\u092f\u092a\u0941\u0930", "Lives in \u0930\u093e\u092f\u092a\u0941\u0930"),
+        (
+            "SAVED",
+            "I live in \u0926\u093f\u0932\u094d\u0932\u0940 now",
+            "Lives in \u091c\u092f\u092a\u0941\u0930",
+            "Lives in \u0926\u093f\u0932\u094d\u0932\u0940",
+        ),
+        (
+            "ASKED",
+            "I love where I live",
+            "Lives in \u091c\u092f\u092a\u0941\u0930",
+            "Lives in \u0926\u093f\u0932\u094d\u0932\u0940",
+        ),
+        (
+            "ASKED",
+            "I live with \u0930\u093e\u092e",
+            "Lives in \u091c\u092f\u092a\u0941\u0930",
+            "Lives in \u0930\u093e\u092f\u092a\u0941\u0930",
+        ),
         ("SAVED", "\u0639\u0645\u0631\u064a \u0663\u0661 \u0633\u0646\u0629", "Is 30 years old", "Is 31 years old"),
-        ("ASKED", "\u0623\u064a\u0646 \u0623\u0639\u064a\u0634\u061f", "Lives in \u0627\u0644\u0642\u0627\u0647\u0631\u0629", "Lives in \u062f\u0628\u064a"),
-        ("SAVED", "I live in \u062f\u0628\u064a now", "Lives in \u0627\u0644\u0642\u0627\u0647\u0631\u0629", "Lives in \u062f\u0628\u064a"),
-        ("ASKED", "I love where I live", "Lives in \u0627\u0644\u0642\u0627\u0647\u0631\u0629", "Lives in \u062f\u0628\u064a"),
-        ("SAVED", "We now have \u062b\u0644\u0627\u062b\u0629 dogs", "Has \u0627\u062b\u0646\u0627\u0646 dogs", "Has \u062b\u0644\u0627\u062b\u0629 dogs"),
-        ("SAVED", "We now have 3 dogs", "Has \u0627\u062b\u0646\u0627\u0646 dogs", "Has \u062b\u0644\u0627\u062b\u0629 dogs"),
-        ("ASKED", "My dogs are loud", "Has \u0627\u062b\u0646\u0627\u0646 dogs", "Has \u062b\u0644\u0627\u062b\u0629 dogs"),
-        ("SAVED", "I work at \u5927\u962a\u652f\u793e now", "Works at \u6771\u4eac\u652f\u793e", "Works at \u5927\u962a\u652f\u793e"),
+        (
+            "ASKED",
+            "\u0623\u064a\u0646 \u0623\u0639\u064a\u0634\u061f",
+            "Lives in \u0627\u0644\u0642\u0627\u0647\u0631\u0629",
+            "Lives in \u062f\u0628\u064a",
+        ),
+        (
+            "SAVED",
+            "I live in \u062f\u0628\u064a now",
+            "Lives in \u0627\u0644\u0642\u0627\u0647\u0631\u0629",
+            "Lives in \u062f\u0628\u064a",
+        ),
+        (
+            "ASKED",
+            "I love where I live",
+            "Lives in \u0627\u0644\u0642\u0627\u0647\u0631\u0629",
+            "Lives in \u062f\u0628\u064a",
+        ),
+        (
+            "SAVED",
+            "We now have \u062b\u0644\u0627\u062b\u0629 dogs",
+            "Has \u0627\u062b\u0646\u0627\u0646 dogs",
+            "Has \u062b\u0644\u0627\u062b\u0629 dogs",
+        ),
+        (
+            "SAVED",
+            "We now have 3 dogs",
+            "Has \u0627\u062b\u0646\u0627\u0646 dogs",
+            "Has \u062b\u0644\u0627\u062b\u0629 dogs",
+        ),
+        (
+            "ASKED",
+            "My dogs are loud",
+            "Has \u0627\u062b\u0646\u0627\u0646 dogs",
+            "Has \u062b\u0644\u0627\u062b\u0629 dogs",
+        ),
+        (
+            "SAVED",
+            "I work at \u5927\u962a\u652f\u793e now",
+            "Works at \u6771\u4eac\u652f\u793e",
+            "Works at \u5927\u962a\u652f\u793e",
+        ),
         ("ASKED", "Work was long today", "Works at \u6771\u4eac\u652f\u793e", "Works at \u5927\u962a\u652f\u793e"),
         ("ASKED", "Where do I work\uff1f", "Works at \u6771\u4eac\u652f\u793e", "Works at \u5927\u962a\u652f\u793e"),
         ("SAVED", "I work at \u817e\u8baf now", "Works at \u534e\u4e3a", "Works at \u817e\u8baf"),
@@ -1902,9 +2193,3 @@ def test_recheck15_private_folder_pinning_and_same_topic_invented_value_guard() 
         ("ASKED", "I love where I live", "Lives in \uc11c\uc6b8", "Lives in \ubd80\uc0b0"),
     ]:
         _assert_outcome(expected, q, old, new)
-
-
-
-
-
-
