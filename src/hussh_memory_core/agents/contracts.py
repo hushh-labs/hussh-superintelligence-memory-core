@@ -454,6 +454,8 @@ class ChatMemoryProposal(BaseModel):
     markdown: str
     contract_version: int = 1
     already_empty: bool = False
+    pending_conflicts: tuple[dict[str, Any], ...] = ()
+    pending_overflow_count: int = 0
 
 
 CHAT_MEMORY_JSON_SCHEMA: dict[str, Any] = {

@@ -24,6 +24,17 @@ from ..memory import (
 )
 from ..memory.contracts import MAX_CLAIM_CHARS, require_clean_value, validate_domain, validate_item_path
 from ..memory.core_files import keep_unplaced_pages
+from ..memory.paged_memory import (
+    CHAT_MEMORY_DELTA_JSON_SCHEMA,
+    DeltaPagedMemoryOutput,
+    DeltaReconstructionError,
+    MemoryPendingConflict,
+    UnauthorizedDeltaOperationError,
+    apply_paged_memory_deltas,
+    is_valid_paged_v2_document,
+    keep_unplaced_v2_pages,
+    parse_paged_v2_document,
+)
 from ..memory.review import is_paged_memory
 from ..memory.wiki import describe_value
 from ..pchp.scope_registry import MEMORY_WRITER
@@ -331,6 +342,9 @@ class OperatingMemoryAgentPipeline:
         new_messages: list[dict[str, Any]],
         target_tokens: int = 2048,
         forget_requested: bool = False,
+        delta_mode: bool = False,
+        mode: str = "chat",
+        pending_conflicts_out: list[MemoryPendingConflict] | None = None,
     ) -> tuple[ChatMemoryProposal, AgentStageTelemetry]:
         current_markdown, _ = strip_secret_spans(current_markdown)
         manifest = self._manifests["agent_chat_memory_manager"]
@@ -350,6 +364,71 @@ class OperatingMemoryAgentPipeline:
             )
         paged = is_paged_memory(current_markdown)
         rules = manifest.paged_instruction if paged else manifest.plain_instruction
+        if delta_mode and paged and is_valid_paged_v2_document(current_markdown):
+            delta_req = {
+                "format": "v2",
+                "mode": mode,
+                "delta_mode": True,
+                "current_markdown": current_markdown,
+                "new_messages": new_messages,
+                "target_tokens": target_tokens,
+            }
+            delta_turn = self.model.generate_json(
+                system_prompt=f"{manifest.composed_system_prompt}\n\n{rules}",
+                user_prompt=_request_json(delta_req),
+                schema_name="chat_memory_manager_delta",
+                json_schema=CHAT_MEMORY_DELTA_JSON_SCHEMA,
+            )
+            owner_texts = [
+                str(msg.get("content") or msg.get("text") or "")
+                for msg in new_messages
+                if isinstance(msg, dict) and msg.get("role") == "user"
+            ]
+            try:
+                validated_delta = DeltaPagedMemoryOutput.model_validate_json(delta_turn.content)
+                staged: list[MemoryPendingConflict] = []
+                staged_overflow: list[int] = []
+                rebuilt = apply_paged_memory_deltas(
+                    current_markdown,
+                    validated_delta,
+                    mode=mode if mode in ("chat", "edit", "import") else "chat",
+                    owner_messages=owner_texts,
+                    skip_unauthorized=True,
+                    pending_conflicts_out=staged,
+                    pending_overflow_out=staged_overflow,
+                )
+                if staged and pending_conflicts_out is not None:
+                    pending_conflicts_out.extend(staged)
+                cleaned_md, hits = strip_secret_spans(rebuilt)
+                if hits > 0:
+                    raise MemoryRefused(
+                        "CHAT_MEMORY_SECRET_REJECTED",
+                        "Credential span refused in memory.md delta proposal",
+                    )
+                already_empty = is_memory_markdown_empty(current_markdown) and is_memory_markdown_empty(
+                    cleaned_md
+                )
+                return (
+                    ChatMemoryProposal(
+                        markdown=cleaned_md,
+                        already_empty=already_empty,
+                        pending_conflicts=tuple(c.model_dump() for c in staged),
+                        pending_overflow_count=sum(staged_overflow),
+                    ),
+                    AgentStageTelemetry(
+                        agent_id=manifest.id,
+                        model_id=delta_turn.model_id,
+                        is_ci_test_double=delta_turn.is_ci_test_double,
+                        t_model_ms=delta_turn.t_model_ms,
+                        total_tokens=delta_turn.total_tokens,
+                        schema_valid=True,
+                    ),
+                )
+            except UnauthorizedDeltaOperationError:
+                raise
+            except (DeltaReconstructionError, ValidationError):
+                # Fall through once to full-document rewrite on structural delta mismatch.
+                pass
         req = {
             "format": "v2" if paged else "plain",
             "current_markdown": current_markdown,
@@ -364,11 +443,36 @@ class OperatingMemoryAgentPipeline:
         )
         parsed = ChatMemoryProposal.model_validate_json(turn.content)
         placements = json.loads(turn.content).get("placements") if paged else None
+        fallback_conflicts: list[MemoryPendingConflict] = []
+        fallback_overflow: list[int] = []
         if placements is not None:
             # A page may change only when the model placed something to keep on it.
             placed = {entry["page"] for entry in placements if entry["basis"] in KEPT_BASES}
+            if len(parse_paged_v2_document(current_markdown)) >= 4:
+                owner_texts = [
+                    str(msg.get("content") or msg.get("text") or "")
+                    for msg in new_messages
+                    if isinstance(msg, dict) and msg.get("role") == "user"
+                ]
+                merged_md = keep_unplaced_v2_pages(
+                    current_markdown,
+                    parsed.markdown,
+                    placed,
+                    mode=mode if mode in ("chat", "edit", "import") else "chat",
+                    owner_messages=owner_texts,
+                    pending_conflicts_out=fallback_conflicts,
+                    pending_overflow_out=fallback_overflow,
+                )
+                if fallback_conflicts and pending_conflicts_out is not None:
+                    pending_conflicts_out.extend(fallback_conflicts)
+            else:
+                merged_md = keep_unplaced_pages(current_markdown, parsed.markdown, placed)
             parsed = parsed.model_copy(
-                update={"markdown": keep_unplaced_pages(current_markdown, parsed.markdown, placed)}
+                update={
+                    "markdown": merged_md,
+                    "pending_conflicts": tuple(c.model_dump() for c in fallback_conflicts),
+                    "pending_overflow_count": sum(fallback_overflow),
+                }
             )
         # Hard secret-sanitization gate before accepting any proposed memory.md replacement
         cleaned_md, hits = strip_secret_spans(parsed.markdown)
